@@ -9,7 +9,7 @@
     @apply bg-racing-red hover:bg-red-700 text-white font-bold py-3 px-6 rounded-lg
            shadow-lg transition-all duration-200
            border-2 border-racing-black
-           focus:outline-none focus:ring-4 focus:ring-red-300;
+           focus:outline-none focus:ring-4 focus:ring-primary-700 focus:ring-offset-2;
   }
 
   .btn-racing:active {
@@ -25,7 +25,7 @@
            bg-white text-secondary-600 font-medium py-2 px-4 rounded-lg
            border border-secondary-300 transition-colors duration-200
            hover:bg-secondary-100 hover:text-secondary-800
-           focus:outline-none focus:ring-2 focus:ring-secondary-300;
+           focus:outline-none focus:ring-2 focus:ring-secondary-500;
   }
 
   .btn-quiet:active {
@@ -64,7 +64,7 @@
   .racing-input {
     @apply w-full p-4 border-2 border-gray-300 rounded-lg
            focus:border-racing-red focus:ring-2 focus:ring-racing-red focus:ring-opacity-50
-           transition-colors duration-200 bg-white placeholder:text-gray-400;
+           transition-colors duration-200 bg-white placeholder:text-secondary-500;
   }
 
   .slider-thumb {
@@ -169,7 +169,7 @@
   }
 
   .result-time {
-    @apply text-xs text-secondary-500;
+    @apply text-xs text-secondary-600;
   }
 
   .countdown-display {
@@ -179,11 +179,11 @@
   }
 
   .build-info {
-    @apply text-xs text-secondary-400 mt-1;
+    @apply text-xs text-secondary-600 mt-1;
   }
 
   .build-info a {
-    @apply underline hover:text-secondary-600;
+    @apply underline hover:text-secondary-800;
   }
 
   /* Animation utilities */

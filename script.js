@@ -800,7 +800,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (state.history.length === 0) {
       const empty = document.createElement("div");
-      empty.className = "text-center text-secondary-400 py-8";
+      empty.className = "text-center text-secondary-600 py-8";
       empty.innerHTML = `
         <div class="text-4xl mb-3 opacity-50">🏆</div>
         <p class="text-sm">No races completed yet. Start your first race!</p>
