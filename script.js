@@ -19,12 +19,12 @@ const TOKENS = {
   RACING_BLACK: "#1F2937",
   RACING_WHITE: "#F9FAFB",
   RACING_GREEN: "#10B981",
-  RACING_YELLOW: "#FCD34D",
+  RACING_BLUE: "#3B82F6",
   SECONDARY_50: "#F8FAFC",
   SECONDARY_200: "#E2E8F0"
 };
 
-const DEFAULT_COLOR = TOKENS.RACING_YELLOW;
+const DEFAULT_COLOR = TOKENS.RACING_BLUE;
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 // Colours come from localStorage (untrusted); only accept #rgb / #rrggbb.
