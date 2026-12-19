@@ -54,32 +54,6 @@ module.exports = {
         racing: ["Montserrat", "sans-serif"],
         display: ["Poppins", "sans-serif"],
       },
-      animation: {
-        race: "race 3s ease-in-out",
-        winner: "winner 1s ease-in-out",
-        checkered: "checkered 0.5s ease-in-out infinite",
-        countdown: "countdown 1s ease-in-out",
-      },
-      keyframes: {
-        race: {
-          "0%": { transform: "translateX(0)" },
-          "100%": { transform: "translateX(100%)" },
-        },
-        winner: {
-          "0%": { transform: "scale(1)", opacity: "0" },
-          "50%": { transform: "scale(1.1)", opacity: "1" },
-          "100%": { transform: "scale(1)", opacity: "1" },
-        },
-        checkered: {
-          "0%, 100%": { opacity: "1" },
-          "50%": { opacity: "0.7" },
-        },
-        countdown: {
-          "0%": { transform: "scale(1.2)", opacity: "0" },
-          "50%": { transform: "scale(1)", opacity: "1" },
-          "100%": { transform: "scale(0.9)", opacity: "0" },
-        },
-      },
     },
   },
   plugins: [],

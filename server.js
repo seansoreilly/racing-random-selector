@@ -12,9 +12,6 @@ const PORT = process.env.PORT || 3000;
 const buildInfo = getBuildInfo();
 console.log("Server starting with build info:", buildInfo);
 
-// JSON middleware for API routes
-app.use(express.json());
-
 // Request logging middleware
 app.use((req, res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
@@ -82,10 +79,6 @@ app.use((req, res) => {
   res.status(404).send("Not found");
 });
 
-function createApp() {
-  return app;
-}
-
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`Server is running on http://localhost:${PORT}`);
@@ -96,4 +89,3 @@ if (require.main === module) {
 }
 
 module.exports = app;
-module.exports.createApp = createApp;
