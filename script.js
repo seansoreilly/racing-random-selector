@@ -14,7 +14,17 @@ const escapeHtml = (str) => {
   return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 };
 
-const DEFAULT_COLOR = "#4f46e5";
+// Palette tokens mirrored from tailwind.config.js (script.js runs without a bundler).
+const TOKENS = {
+  RACING_BLACK: "#1F2937",
+  RACING_WHITE: "#F9FAFB",
+  RACING_GREEN: "#10B981",
+  RACING_BLUE: "#3B82F6",
+  SECONDARY_50: "#F8FAFC",
+  SECONDARY_200: "#E2E8F0"
+};
+
+const DEFAULT_COLOR = TOKENS.RACING_BLUE;
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 // Colours come from localStorage (untrusted); only accept #rgb / #rrggbb.
@@ -275,13 +285,13 @@ document.addEventListener("DOMContentLoaded", () => {
     START_X: 20,
     HISTORY_LIMIT: 50,
     HISTORY_VERSION: 1,
-    IDLE_TRACK_BACKGROUND: "linear-gradient(135deg, #f8fafc, #e2e8f0)",
+    IDLE_TRACK_BACKGROUND: `linear-gradient(135deg, ${TOKENS.SECONDARY_50}, ${TOKENS.SECONDARY_200})`,
     RACING_TRACK_BACKGROUND: `repeating-linear-gradient(
       90deg,
-      #ffffff 0px,
-      #ffffff 20px,
-      #1f2937 20px,
-      #1f2937 40px
+      ${TOKENS.RACING_WHITE} 0px,
+      ${TOKENS.RACING_WHITE} 20px,
+      ${TOKENS.RACING_BLACK} 20px,
+      ${TOKENS.RACING_BLACK} 40px
     )`
   };
 
@@ -501,7 +511,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const nodes = state.nodes[participant.laneIndex];
       if (!nodes) continue;
 
-      const color = (place === 0 && !participant.finished) ? "#22c55e" : participant.color;
+      const color = (place === 0 && !participant.finished) ? TOKENS.RACING_GREEN : participant.color;
       if (nodes.animal && nodes.animal.style.color !== color) nodes.animal.style.color = color;
 
       if (!nodes.placeLabel) {

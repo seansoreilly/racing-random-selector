@@ -6,7 +6,7 @@
 @layer components {
   /* Buttons: one primary (Start race) + one quiet secondary for everything else. */
   .btn-racing {
-    @apply bg-racing-red hover:bg-red-700 text-white font-bold py-3 px-6 rounded-lg
+    @apply bg-racing-red hover:bg-primary-700 text-white font-bold py-3 px-6 rounded-lg
            shadow-lg transition-all duration-200
            border-2 border-racing-black
            focus:outline-none focus:ring-4 focus:ring-primary-700 focus:ring-offset-2;
@@ -33,7 +33,7 @@
   }
 
   .panel-racing {
-    @apply bg-white rounded-xl shadow-md border border-gray-200 overflow-hidden;
+    @apply bg-white rounded-xl shadow-md border border-secondary-200 overflow-hidden;
   }
 
   /* Header banner: constrained illustration with the URL overlaid on it. */
@@ -58,11 +58,11 @@
   .finish-line {
     @apply absolute right-0 top-0 bottom-0 border-l-2 border-racing-red;
     width: 12px;
-    background: repeating-conic-gradient(#1f2937 0% 25%, #f9fafb 0% 50%) 0 0 / 12px 12px;
+    background: repeating-conic-gradient(theme('colors.racing-black') 0% 25%, theme('colors.racing-white') 0% 50%) 0 0 / 12px 12px;
   }
 
   .racing-input {
-    @apply w-full p-4 border-2 border-gray-300 rounded-lg
+    @apply w-full p-4 border-2 border-secondary-300 rounded-lg
            focus:border-racing-red focus:ring-2 focus:ring-racing-red focus:ring-opacity-50
            transition-colors duration-200 bg-white placeholder:text-secondary-500;
   }
@@ -73,7 +73,7 @@
 
   .slider-thumb::-webkit-slider-thumb {
     @apply appearance-none w-6 h-6 bg-racing-red rounded-full cursor-pointer
-           border-2 border-white shadow-lg hover:bg-red-600;
+           border-2 border-white shadow-lg hover:bg-primary-600;
   }
 
   .slider-thumb::-moz-range-thumb {
@@ -94,7 +94,7 @@
      chip so it never fights the translateX applied to .racer itself. */
   .racer-chip {
     @apply flex items-center gap-2 bg-white bg-opacity-95 rounded-full
-           pl-2 pr-3 py-1 border border-gray-200 shadow-md whitespace-nowrap;
+           pl-2 pr-3 py-1 border border-secondary-200 shadow-md whitespace-nowrap;
   }
 
   .racer.running .racer-chip {
@@ -268,7 +268,7 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  @apply bg-red-700;
+  @apply bg-primary-700;
 }
 
 /* GPU acceleration utility */
