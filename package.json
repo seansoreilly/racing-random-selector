@@ -10,7 +10,7 @@
         "build:css": "npx tailwindcss -i ./src/input.css -o ./styles.css",
         "build:production": "npx tailwindcss -i ./src/input.css -o ./styles.css --minify",
         "start": "node server.js",
-        "deploy": "vercel --prod",
+        "deploy": "npx vercel --prod",
         "deploy:production": "npm run build:production && npm run deploy",
         "lint:check": "eslint script.js server.js lib/",
         "test": "playwright test",
@@ -42,7 +42,6 @@
         "eslint": "^9.39.5",
         "globals": "^15.15.0",
         "postcss": "^8.5.6",
-        "tailwindcss": "^3.4.0",
-        "vercel": "^58.4.4"
+        "tailwindcss": "^3.4.0"
     }
 }
