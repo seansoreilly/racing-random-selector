@@ -39,8 +39,6 @@ const staticOptions = {
   lastModified: true,
   maxAge: "1h",
   setHeaders: (res) => {
-    // Enable CORS
-    res.set("Access-Control-Allow-Origin", "*");
     // Add build info to response headers for debugging
     res.set("X-Build-Commit", buildInfo.commitHash);
     res.set("X-Build-Time", buildInfo.buildTime);
