@@ -15,7 +15,7 @@ Racing Random Selector is a delightful web application that transforms the munda
 - **🎨 Beautiful Design**: Eye-catching animations and modern UI
 - **📱 Works Everywhere**: Responsive design for desktop, tablet, and mobile
 - **⚡ Lightning Fast**: No loading times, runs instantly in your browser
-- **🔒 Privacy-Focused**: All data stays in your browser, nothing sent to servers
+- **🔒 Privacy-Focused**: Your names and race history stay in your browser; the hosted site only sends usage analytics (Plausible, Google Analytics, Vercel Insights)
 
 ## 🚀 Live Demo
 
@@ -39,10 +39,9 @@ Our algorithm ensures true randomness while creating an engaging visual experien
 
 ### 🎯 **Smart Features**
 
-- **Unlimited Participants**: Add as many names as you need
+- **Up to 20 Participants**: Add as many as 20 names per race
 - **One-Click Demo**: Try with sample data instantly
 - **Mobile Optimized**: Perfect experience on any device
-- **Keyboard Shortcuts**: Power user friendly
 
 ### 🎨 **Visual Delight**
 
@@ -99,11 +98,9 @@ git clone https://github.com/seansoreilly/racing-random-selector.git
 # Navigate to the project
 cd racing-random-selector
 
-# Option A: Use the built-in server
+# Install dependencies and start the built-in server (http://localhost:3000)
+npm install
 npm start
-
-# Option B: Open directly in browser
-# Simply open index.html in your browser
 ```
 
 ## 🤝 Contributing
@@ -119,7 +116,7 @@ Please feel free to submit a Pull Request or open an Issue.
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License.
 
 ## 🙏 Acknowledgments
 
