@@ -1,5 +1,7 @@
 const express = require("express");
 const path = require("path");
+const fs = require("fs");
+const { PAGES, renderPage } = require("./lib/pages");
 const { getBuildInfo, getPublicBuildInfo } = require("./lib/build-info");
 const { securityHeadersMiddleware } = require("./lib/security-headers");
 
@@ -54,6 +56,16 @@ app.use("/public", express.static(path.join(__dirname, "public"), staticOptions)
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
+
+// Landing pages are rendered once at startup from the home page markup.
+const template = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+for (const page of PAGES) {
+  const html = renderPage(template, page);
+  app.get(`/${page.slug}`, (req, res) => {
+    res.set("Cache-Control", "public, max-age=0, must-revalidate");
+    res.type("html").send(html);
+  });
+}
 
 // Unknown API routes get a real JSON 404 instead of falling back to index.html
 app.use("/api", (req, res) => {
