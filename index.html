@@ -81,6 +81,19 @@
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-Y2F57YEMR3"></script>
     <script>
+        // ?notrack=1 opts this browser out of GA (?notrack=0 opts back in).
+        // Automated browsers are never counted. Must run before gtag config.
+        (function () {
+            var off = navigator.webdriver === true;
+            try {
+                var choice = new URLSearchParams(location.search).get('notrack');
+                off = off || choice === '1';
+                if (choice === '1') localStorage.setItem('notrack', '1');
+                if (choice === '0') localStorage.removeItem('notrack');
+                off = off || localStorage.getItem('notrack') === '1';
+            } catch (e) { /* storage blocked: fall back to what we know */ }
+            if (off) window['ga-disable-G-Y2F57YEMR3'] = true;
+        })();
         window.dataLayer = window.dataLayer || [];
         function gtag(){dataLayer.push(arguments);}
         // Only report production traffic; previews and localhost stay out of GA.
@@ -122,6 +135,7 @@
                             </h2>
                         </div>
                         <div class="p-4">
+                            <!-- page:field-controls -->
                             <label for="nameInput" class="visually-hidden">Participant names, one per line</label>
                             <textarea id="nameInput" placeholder="Enter participant names (one per line)&#10;&#10;Example:&#10;Lightning McQueen&#10;Speed Racer&#10;Fast & Furious" class="racing-input min-h-[180px] sm:min-h-[200px] resize-none focus-racing"></textarea>
                             <div class="mt-3 flex flex-wrap gap-2">
@@ -219,11 +233,18 @@
                     <div id="resultsContainer" class="space-y-3 max-h-64 overflow-y-auto custom-scrollbar"></div>
                 </div>
             </div>
+            <!-- page:content -->
         </main>
 
         <!-- Footer -->
         <footer class="text-center text-secondary-600 text-sm py-4 border-t border-secondary-200">
             <div class="space-y-2">
+                <nav aria-label="Race pickers" class="flex flex-wrap justify-center gap-x-4 gap-y-2">
+                    <a href="/" class="underline hover:text-secondary-700">Racing Random Selector</a>
+                    <a href="/car-race-name-picker" class="underline hover:text-secondary-700">Car race name picker</a>
+                    <a href="/random-race-generator" class="underline hover:text-secondary-700">Random race generator</a>
+                    <a href="/horse-race-name-picker" class="underline hover:text-secondary-700">Horse race name picker</a>
+                </nav>
                 <p>
                     ❤️ Made with passion for fair and fun selections
                 </p>
@@ -234,6 +255,6 @@
         </footer>
     </div>
 
-    <script src="script.js"></script>
+    <script src="/script.js"></script>
 </body>
 </html> 

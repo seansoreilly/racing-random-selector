@@ -248,7 +248,10 @@ document.addEventListener("DOMContentLoaded", () => {
     countdownOverlay: document.getElementById("countdownOverlay"),
     countdownDisplay: document.querySelector("#countdownOverlay .countdown-display"),
     raceStatus: document.getElementById("raceStatus"),
-    raceChip: document.getElementById("raceChip")
+    raceChip: document.getElementById("raceChip"),
+    // Only present on the random race generator page.
+    fieldSize: document.getElementById("fieldSize"),
+    fillFieldBtn: document.getElementById("fillField")
   };
 
   const timers = createTimerController();
@@ -266,6 +269,7 @@ document.addEventListener("DOMContentLoaded", () => {
     finishLine: 0,
     speedSetting: 70,
     namesSource: "typed",
+    randomField: "",
     finishOrder: [],
     allFinished: false,
     raceInterval: null,
@@ -302,8 +306,20 @@ document.addEventListener("DOMContentLoaded", () => {
       { name: "panda", emoji: "🐼" }, { name: "fox", emoji: "🦊" }, { name: "bear", emoji: "🐻" },
       { name: "koala", emoji: "🐨" }, { name: "tiger", emoji: "🐯" }, { name: "monkey", emoji: "🐵" }, { name: "pig", emoji: "🐷" }
     ],
-    colorPalette: ["#FFB3BA", "#BAFFC9", "#BAE1FF", "#FFFFBA", "#FFD1FF", "#FFDFBA", "#C9BAFF", "#BAFFFF", "#F0BAFF", "#BAFFE0"]
+    colorPalette: ["#FFB3BA", "#BAFFC9", "#BAE1FF", "#FFFFBA", "#FFD1FF", "#FFDFBA", "#C9BAFF", "#BAFFFF", "#F0BAFF", "#BAFFE0"],
+    themes: {
+      cars: ["🏎️", "🚗", "🚕", "🚙", "🚓", "🚑", "🚒", "🚚", "🚜", "🏍️"].map(emoji => ({ emoji })),
+      horses: ["🐎", "🐴", "🏇", "🦄"].map(emoji => ({ emoji }))
+    },
+    // Paired up into made-up racer names for the random race generator.
+    nameStarts: ["Turbo", "Rusty", "Cosmic", "Lucky", "Midnight", "Thunder", "Sneaky", "Golden", "Wobbly", "Electric",
+      "Dusty", "Mighty", "Jolly", "Silver", "Rapid", "Peppy", "Crimson", "Dizzy", "Nimble", "Atomic"],
+    nameEnds: ["Badger", "Comet", "Biscuit", "Falcon", "Noodle", "Rocket", "Wombat", "Pickle", "Bandit", "Gecko",
+      "Whisker", "Meteor", "Muffin", "Otter", "Spark", "Yeti", "Pepper", "Galah", "Tornado", "Pancake"]
   };
+
+  // Landing pages pick their racers with <body data-theme>; default is animals.
+  const theme = document.body.dataset.theme;
 
   const SPEED_LABELS = ["Slow", "Medium", "Fast", "Super Fast"];
 
@@ -328,6 +344,7 @@ document.addEventListener("DOMContentLoaded", () => {
     elements.startRaceBtn.disabled = busy;
     elements.speedControl.disabled = busy;
     elements.nameInput.disabled = busy;
+    if (elements.fillFieldBtn) elements.fillFieldBtn.disabled = busy;
 
     const showCountdown = state.phase === PHASE.COUNTDOWN;
     elements.countdownOverlay.classList.toggle("hidden", !showCountdown);
@@ -376,6 +393,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   /* ---------------- Participant setup ------------------------------ */
 
+  const shuffle = (items) => {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
   const initializeParticipants = (names) => {
     state.participants = [];
     state.nodes = [];
@@ -383,12 +409,8 @@ document.addEventListener("DOMContentLoaded", () => {
     state.selectedWinner = Math.floor(Math.random() * names.length);
     const laneHeight = calculateLaneHeight(names.length);
 
-    // Create a shuffled copy of characterSet to ensure unique animals
-    const availableCharacters = [...DATA.characterSet];
-    for (let i = availableCharacters.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [availableCharacters[i], availableCharacters[j]] = [availableCharacters[j], availableCharacters[i]];
-    }
+    // Shuffled so each racer gets a unique character while there are enough.
+    const availableCharacters = shuffle(DATA.themes[theme] || DATA.characterSet);
 
     names.forEach((name, index) => {
       const color = DATA.colorPalette[index % DATA.colorPalette.length];
@@ -418,6 +440,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const lane = document.createElement("div");
     lane.className = "race-lane";
     lane.style.height = `${laneHeight}px`;
+    // Horse emoji look alike, so the lane itself carries the colour.
+    if (theme === "horses") lane.style.background = color;
 
     const racer = document.createElement("div");
     racer.className = "racer";
@@ -568,6 +592,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       elements.winnerDisplay.innerHTML = "";
       elements.winnerDisplay.appendChild(resultDisplay);
+      elements.winnerDisplay.appendChild(createShareControls(winner.name));
 
       announce(`Race finished. Winner: ${winner.name}.`);
 
@@ -591,6 +616,58 @@ document.addEventListener("DOMContentLoaded", () => {
       setPhase(PHASE.FINISHED);
       timers.setTimeout(playCelebrationEffect, 500);
     }
+  };
+
+  /* ---------------- Sharing ---------------------------------------- */
+
+  // The winner's name goes to the share sheet or clipboard only, never to analytics.
+  const shareResult = async (winnerName, status) => {
+    const text = `${winnerName} won the race!`;
+    const url = window.location.origin + window.location.pathname;
+    const report = (message) => {
+      status.textContent = message;
+      announce(message);
+    };
+    const tracked = (method) => track("share", { method, content_type: "race_result" });
+    report("");
+
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: document.title, text, url });
+        tracked("native");
+        return;
+      } catch (error) {
+        if (error.name === "AbortError") return; // the person closed the sheet
+        console.warn("Native share failed, copying instead:", error);
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      report("Result copied to clipboard.");
+      tracked("clipboard");
+    } catch (error) {
+      console.warn("Unable to copy the result:", error);
+      report("Could not copy the result.");
+    }
+  };
+
+  const createShareControls = (winnerName) => {
+    const controls = document.createElement("div");
+    controls.className = "mt-3 flex flex-col items-center gap-2";
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn-quiet text-sm px-4 py-2";
+    button.textContent = "Share result";
+
+    const status = document.createElement("p");
+    status.id = "shareStatus";
+    status.className = "text-sm font-medium";
+
+    button.addEventListener("click", () => shareResult(winnerName, status));
+    controls.append(button, status);
+    return controls;
   };
 
   const clearRaceDebris = () => {
@@ -630,7 +707,9 @@ document.addEventListener("DOMContentLoaded", () => {
         names.splice(CONFIG.MAX_PARTICIPANTS);
       }
 
-      state.namesSource = names.join("\n") === DATA.sampleNames.join("\n") ? "demo" : "typed";
+      const joined = names.join("\n");
+      state.namesSource = joined === DATA.sampleNames.join("\n") ? "demo"
+        : joined === state.randomField ? "random" : "typed";
 
       saveNames();
       state.finishOrder = [];
@@ -917,7 +996,26 @@ document.addEventListener("DOMContentLoaded", () => {
     track("load_demo_names");
   };
 
+  const fillRandomField = () => {
+    const requested = Math.round(Number(elements.fieldSize.value)) || 8;
+    const size = Math.min(Math.max(requested, 2), CONFIG.MAX_PARTICIPANTS);
+    elements.fieldSize.value = String(size);
+
+    const ends = shuffle(DATA.nameEnds);
+    state.randomField = shuffle(DATA.nameStarts)
+      .slice(0, size)
+      .map((start, index) => `${start} ${ends[index]}`)
+      .join("\n");
+
+    renderNames(state.randomField);
+    saveNames();
+    previewFromControls();
+    track("random_field", { participant_count: size });
+  };
+
   // Event listeners
+  if (elements.fillFieldBtn) elements.fillFieldBtn.addEventListener("click", fillRandomField);
+
   elements.startRaceBtn.addEventListener("click", startRace);
 
   let nameInputTimer = null;

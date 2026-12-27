@@ -196,6 +196,16 @@
   }
 }
 
+/* Landing pages: wrap long names on phones so racers stay on the track. */
+@media (max-width: 639px) {
+  [data-page] .racer-name {
+    max-width: 5rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.15;
+  }
+}
+
 /* Keyframe animations */
 @keyframes driveAnimation {
   0% { transform: translateY(0) rotate(0deg); }

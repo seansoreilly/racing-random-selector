@@ -134,7 +134,7 @@ test.describe("History rendering safety", () => {
     await expect(swatches.nth(0)).toHaveAttribute("style", /background-color:\s*(#22c55e|rgb\(34, 197, 94\))/);
     const evil = swatches.nth(1);
     expect(await evil.evaluate((el) => el.getAttributeNames().sort())).toEqual(["class", "style"]);
-    await expect(evil).toHaveAttribute("style", /background-color:\s*(#4f46e5|rgb\(79, 70, 229\))/);
+    await expect(evil).toHaveAttribute("style", /background-color:\s*(#3b82f6|rgb\(59, 130, 246\))/i);
 
     const winner = page.locator(".result-winner").nth(1);
     expect(await winner.evaluate((el) => el.getAttributeNames())).toEqual(["class"]);
