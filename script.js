@@ -877,7 +877,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const renderPreview = () => {
     if (state.phase !== PHASE.IDLE) return;
 
-    let names = [];
+    let names;
     try {
       names = parseNames();
     } catch {
