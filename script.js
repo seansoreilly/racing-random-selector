@@ -140,6 +140,25 @@ const createTimerController = () => {
 };
 
 /* ------------------------------------------------------------------ *
+ * Fair draw: an integer in [0, n) from crypto.getRandomValues. Values past
+ * the last full multiple of n are redrawn, so no result is favoured. The
+ * attempt cap guarantees it terminates (reaching it is not realistically
+ * possible with a working generator).
+ * ------------------------------------------------------------------ */
+const UINT32_RANGE = 2 ** 32;
+const MAX_DRAW_ATTEMPTS = 100;
+
+const randomInt = (n, fill = (buffer) => window.crypto.getRandomValues(buffer)) => {
+  const limit = UINT32_RANGE - (UINT32_RANGE % n);
+  const buffer = new Uint32Array(1);
+  for (let attempt = 0; attempt < MAX_DRAW_ATTEMPTS; attempt++) {
+    fill(buffer);
+    if (buffer[0] < limit) break;
+  }
+  return buffer[0] % n;
+};
+
+/* ------------------------------------------------------------------ *
  * Pure race engine (audit items 7 & 8).
  *
  * Winner contract: the winner is preselected before the race starts and
@@ -396,7 +415,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const shuffle = (items) => {
     const copy = [...items];
     for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = randomInt(i + 1);
       [copy[i], copy[j]] = [copy[j], copy[i]];
     }
     return copy;
@@ -406,7 +425,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.participants = [];
     state.nodes = [];
     elements.raceLanes.innerHTML = "";
-    state.selectedWinner = Math.floor(Math.random() * names.length);
+    state.selectedWinner = randomInt(names.length);
     const laneHeight = calculateLaneHeight(names.length);
 
     // Shuffled so each racer gets a unique character while there are enough.
@@ -1076,5 +1095,5 @@ document.addEventListener("DOMContentLoaded", () => {
   renderPreview();
 
   // Exposed for automated testing of the race lifecycle.
-  window.__race = { state, PHASE, advanceRace, RACE_ENGINE };
+  window.__race = { state, PHASE, advanceRace, RACE_ENGINE, randomInt };
 });
