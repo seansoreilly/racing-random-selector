@@ -612,6 +612,7 @@ document.addEventListener("DOMContentLoaded", () => {
       elements.winnerDisplay.innerHTML = "";
       elements.winnerDisplay.appendChild(resultDisplay);
       elements.winnerDisplay.appendChild(createShareControls(winner.name));
+      elements.winnerDisplay.appendChild(createRemoveControls(winner));
 
       announce(`Race finished. Winner: ${winner.name}.`);
 
@@ -689,8 +690,55 @@ document.addEventListener("DOMContentLoaded", () => {
     return controls;
   };
 
+  /* ---------------- Remove winner and race again ------------------- */
+
+  // Drops one line only, so a duplicate of the winner's name stays in.
+  const removeWinnerAndRace = (winner, button, status) => {
+    const lines = elements.nameInput.value.split("\n");
+    let entry = -1;
+    const at = lines.findIndex(line => line.trim() && ++entry === winner.laneIndex);
+    // The list was edited since this race: don't remove somebody else.
+    if (at === -1 || lines[at].trim() !== winner.name) return;
+
+    lines.splice(at, 1);
+    renderNames(lines.join("\n"));
+    saveNames();
+    const remaining = lines.filter(line => line.trim()).length;
+    track("remove_winner", { participant_count: remaining });
+
+    if (remaining < 2) {
+      const message = `${winner.name} removed. Add at least 2 names to race again.`;
+      button.disabled = true;
+      status.textContent = message;
+      announce(message);
+      return;
+    }
+
+    startRace();
+    elements.raceTrackContainer.scrollIntoView({ block: "nearest" });
+  };
+
+  const createRemoveControls = (winner) => {
+    const controls = document.createElement("div");
+    controls.className = "mt-2 flex flex-col items-center gap-2";
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn-quiet text-sm px-4 py-2";
+    button.textContent = "Remove winner and race again";
+
+    const status = document.createElement("p");
+    status.id = "removeStatus";
+    status.className = "text-sm font-medium";
+
+    button.addEventListener("click", () => removeWinnerAndRace(winner, button, status));
+    controls.append(button, status);
+    return controls;
+  };
+
   const clearRaceDebris = () => {
-    document.querySelectorAll(".running-dust").forEach(dust => dust.remove());
+    // Confetti too: cancelling the timers would otherwise leave it on the page.
+    document.querySelectorAll(".running-dust, .race-confetti").forEach(el => el.remove());
     state.nodes.forEach(nodes => {
       if (nodes.placeLabel) {
         nodes.placeLabel.remove();
@@ -801,6 +849,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const createConfetti = () => {
     const confetti = document.createElement("div");
+    confetti.className = "race-confetti";
     const size = Math.random() * 10 + 5;
     const color = DATA.colorPalette[Math.floor(Math.random() * DATA.colorPalette.length)];
 
