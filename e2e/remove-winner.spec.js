@@ -21,6 +21,7 @@ test.describe("Remove winner and race again", () => {
   test("removes one entry only, so a duplicate name stays, and races again", async ({ page }) => {
     await firstNameWins(page);
     await race(page, "Alex\nBo\nAlex");
+    await expect(page.locator(".race-confetti").first()).toBeAttached();
     await removeButton(page).click();
 
     await expect(page.locator("#nameInput")).toHaveValue("Bo\nAlex");

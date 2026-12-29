@@ -737,7 +737,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "btn-quiet text-sm px-4 py-2";
+    button.className = "btn-quiet min-h-[44px] sm:min-h-[44px] text-sm px-4 py-2";
     button.textContent = "Remove winner and race again";
 
     const status = document.createElement("p");
