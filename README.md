@@ -35,7 +35,8 @@ Our algorithm ensures true randomness while creating an engaging visual experien
 
 - **Speed Control**: Adjust race duration from quick picks to nail-biting finishes
 - **Auto History**: Keep track of all race winners with timestamps
-- **Persistent Data**: Your participant lists are remembered between sessions
+- **Persistent Data**: Your participant lists are remembered between sessions, and you can save named lists in this browser
+- **Name Links**: Copy a link that carries your names (anyone with the link can see them)
 
 ### 🎯 **Smart Features**
 

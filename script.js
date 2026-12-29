@@ -275,7 +275,9 @@ document.addEventListener("DOMContentLoaded", () => {
     listName: document.getElementById("listName"),
     saveListBtn: document.getElementById("saveList"),
     savedLists: document.getElementById("savedLists"),
-    listStatus: document.getElementById("listStatus")
+    listStatus: document.getElementById("listStatus"),
+    copyLinkBtn: document.getElementById("copyNamesLink"),
+    linkStatus: document.getElementById("linkStatus")
   };
 
   const timers = createTimerController();
@@ -316,6 +318,8 @@ document.addEventListener("DOMContentLoaded", () => {
     MAX_LISTS: 10,
     MAX_LIST_NAME: 40,
     MAX_LIST_CHARS: 4000,
+    MAX_LINK_NAME: 60,
+    MAX_LINK_CHARS: 8000,
     IDLE_TRACK_BACKGROUND: `linear-gradient(135deg, ${TOKENS.SECONDARY_50}, ${TOKENS.SECONDARY_200})`,
     RACING_TRACK_BACKGROUND: `repeating-linear-gradient(
       90deg,
@@ -1119,6 +1123,66 @@ document.addEventListener("DOMContentLoaded", () => {
     elements.listName.focus(); // the pressed button no longer exists
   };
 
+  /* ---------------- Links that carry the names --------------------- */
+
+  // Names travel in the URL fragment, which browsers never send to a server,
+  // and go to the clipboard only, never to analytics.
+  const reportLink = (message) => {
+    elements.linkStatus.textContent = message;
+    announce(message);
+  };
+
+  const linkNames = (text) => {
+    const all = text.split("\n").map(line => line.trim()).filter(Boolean);
+    const names = all
+      .slice(0, CONFIG.MAX_PARTICIPANTS)
+      .map(name => Array.from(name).slice(0, CONFIG.MAX_LINK_NAME).join(""));
+    const trimmed = names.length < all.length || names.some((name, i) => name !== all[i]);
+    return { names, trimmed };
+  };
+
+  const copyNamesLink = async () => {
+    reportLink("");
+    const { names, trimmed } = linkNames(elements.nameInput.value);
+    if (names.length === 0) return reportLink("Add some names first.");
+
+    try {
+      const encoded = encodeURIComponent(names.join("\n"));
+      if (encoded.length > CONFIG.MAX_LINK_CHARS) return reportLink("These names are too long to fit in a link.");
+      await navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}#names=${encoded}`);
+    } catch (error) {
+      console.warn("Unable to copy the link:", error.name);
+      return reportLink("Could not copy the link.");
+    }
+
+    reportLink(trimmed
+      ? `Link copied. It holds the first ${CONFIG.MAX_PARTICIPANTS} names, up to ${CONFIG.MAX_LINK_NAME} characters each.`
+      : "Link copied.");
+    track("share", { method: "clipboard", content_type: "name_list" });
+  };
+
+  // The head script in index.html has already removed the fragment. The names
+  // are not saved until the visitor edits or races them.
+  const applySharedNames = () => {
+    const raw = window.__sharedNames;
+    delete window.__sharedNames;
+    if (raw === undefined) return;
+    if (raw.length > CONFIG.MAX_LINK_CHARS) return reportLink("That link is too long, so no names were loaded.");
+
+    let names;
+    try {
+      ({ names } = linkNames(decodeURIComponent(raw)));
+    } catch {
+      return reportLink("That link could not be read, so no names were loaded.");
+    }
+    if (names.length === 0) return;
+
+    if (state.phase !== PHASE.IDLE) cleanupRace();
+    renderNames(names.join("\n"));
+    renderPreview();
+    reportLink(`Loaded ${names.length} ${names.length === 1 ? "name" : "names"} from a link.`);
+  };
+
   /* ---------------- Pre-race preview ------------------------------- */
 
   // The track always shows something: the field lined up at the start as
@@ -1243,6 +1307,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (event.key === "Enter") saveList();
   });
 
+  elements.copyLinkBtn.addEventListener("click", copyNamesLink);
+  window.addEventListener("sharednames", applySharedNames);
+
   // Initialize
   renderLists();
   loadSavedNames();
@@ -1250,6 +1317,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initSpeedControl();
   renderPhase();
   renderPreview();
+  applySharedNames();
 
   // Exposed for automated testing of the race lifecycle.
   window.__race = { state, PHASE, advanceRace, RACE_ENGINE, randomInt };
