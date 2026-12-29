@@ -142,6 +142,17 @@
                                     Clear
                                 </button>
                             </div>
+                            <fieldset id="listControls" class="mt-4 pt-3 border-t border-secondary-200">
+                                <legend class="visually-hidden">Saved lists</legend>
+                                <label for="listName" class="block text-sm font-medium text-secondary-700">Save these names as a list</label>
+                                <div class="mt-1 flex gap-2">
+                                    <input type="text" id="listName" maxlength="40" autocomplete="off" placeholder="List name" class="min-w-0 flex-1 min-h-[44px] rounded-lg border border-secondary-300 px-3 py-2 focus-racing">
+                                    <button type="button" id="saveList" class="btn-quiet min-w-[44px] text-sm px-3 py-2">Save list</button>
+                                </div>
+                                <ul id="savedLists" aria-label="Saved lists" class="mt-2 space-y-2"></ul>
+                                <p id="listStatus" class="mt-1 text-sm text-secondary-700"></p>
+                                <p class="mt-1 text-xs text-secondary-600">Lists are kept in this browser only.</p>
+                            </fieldset>
                         </div>
                     </div>
                     

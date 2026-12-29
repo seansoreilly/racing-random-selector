@@ -270,7 +270,12 @@ document.addEventListener("DOMContentLoaded", () => {
     raceChip: document.getElementById("raceChip"),
     // Only present on the random race generator page.
     fieldSize: document.getElementById("fieldSize"),
-    fillFieldBtn: document.getElementById("fillField")
+    fillFieldBtn: document.getElementById("fillField"),
+    listControls: document.getElementById("listControls"),
+    listName: document.getElementById("listName"),
+    saveListBtn: document.getElementById("saveList"),
+    savedLists: document.getElementById("savedLists"),
+    listStatus: document.getElementById("listStatus")
   };
 
   const timers = createTimerController();
@@ -308,6 +313,9 @@ document.addEventListener("DOMContentLoaded", () => {
     START_X: 20,
     HISTORY_LIMIT: 50,
     HISTORY_VERSION: 1,
+    MAX_LISTS: 10,
+    MAX_LIST_NAME: 40,
+    MAX_LIST_CHARS: 4000,
     IDLE_TRACK_BACKGROUND: `linear-gradient(135deg, ${TOKENS.SECONDARY_50}, ${TOKENS.SECONDARY_200})`,
     RACING_TRACK_BACKGROUND: `repeating-linear-gradient(
       90deg,
@@ -364,6 +372,7 @@ document.addEventListener("DOMContentLoaded", () => {
     elements.speedControl.disabled = busy;
     elements.nameInput.disabled = busy;
     if (elements.fillFieldBtn) elements.fillFieldBtn.disabled = busy;
+    elements.listControls.disabled = busy;
 
     const showCountdown = state.phase === PHASE.COUNTDOWN;
     elements.countdownOverlay.classList.toggle("hidden", !showCountdown);
@@ -905,11 +914,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
+  // Returns whether the value was stored (storage can be full or blocked).
   const writeStorage = (key, value) => {
     try {
-      if (window.localStorage) window.localStorage.setItem(key, value);
+      if (!window.localStorage) return false;
+      window.localStorage.setItem(key, value);
+      return true;
     } catch (error) {
       console.warn(`Unable to write "${key}" to storage:`, error);
+      return false;
     }
   };
 
@@ -1015,6 +1028,95 @@ document.addEventListener("DOMContentLoaded", () => {
       renderHistory();
       track("clear_history");
     }
+  };
+
+  /* ---------------- Saved lists ------------------------------------ */
+
+  const readLists = () => {
+    try {
+      const parsed = JSON.parse(readStorage("raceLists"));
+      return parsed.lists
+        .filter(list => list && typeof list.name === "string" && list.name && typeof list.names === "string")
+        .slice(0, CONFIG.MAX_LISTS);
+    } catch {
+      return []; // nothing saved yet, or not something we wrote
+    }
+  };
+
+  const writeLists = (lists) => writeStorage("raceLists", JSON.stringify({ version: 1, lists }));
+
+  const reportList = (message) => {
+    elements.listStatus.textContent = message;
+    announce(message);
+  };
+
+  const STORAGE_FAILED = "storage is full or blocked in this browser.";
+
+  const createListButton = (text, label, onClick) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn-quiet min-w-[44px] min-h-[44px] sm:min-h-[44px] text-sm px-3 py-2";
+    button.textContent = text;
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", onClick);
+    return button;
+  };
+
+  const renderLists = () => {
+    elements.savedLists.innerHTML = "";
+    readLists().forEach((list) => {
+      const item = document.createElement("li");
+      item.className = "flex items-center gap-2";
+      const title = document.createElement("span");
+      title.className = "min-w-0 flex-1 truncate text-sm font-medium text-secondary-800";
+      title.textContent = list.name;
+      item.append(
+        title,
+        createListButton("Load", `Load list ${list.name}`, () => loadList(list)),
+        createListButton("Delete", `Delete list ${list.name}`, () => deleteList(list.name))
+      );
+      elements.savedLists.appendChild(item);
+    });
+  };
+
+  const saveList = () => {
+    const name = elements.listName.value.trim().slice(0, CONFIG.MAX_LIST_NAME);
+    const names = elements.nameInput.value.split("\n").map(line => line.trim()).filter(Boolean).join("\n");
+    if (!names) return reportList("Add some names first.");
+    if (!name) return reportList("Give the list a name first.");
+    if (names.length > CONFIG.MAX_LIST_CHARS) return reportList("That list is too long to save.");
+
+    const lists = readLists();
+    const existing = lists.findIndex(list => list.name === name);
+    if (existing === -1 && lists.length >= CONFIG.MAX_LISTS) {
+      return reportList(`You can save up to ${CONFIG.MAX_LISTS} lists. Delete one first.`);
+    }
+    if (existing === -1) lists.push({ name, names });
+    else lists[existing] = { name, names };
+
+    if (!writeLists(lists)) return reportList(`Could not save: ${STORAGE_FAILED}`);
+    elements.listName.value = "";
+    renderLists();
+    reportList(existing === -1 ? `Saved "${name}".` : `Updated "${name}".`);
+    track("save_list", { list_count: lists.length });
+  };
+
+  const loadList = (list) => {
+    renderNames(list.names);
+    saveNames();
+    previewFromControls();
+    reportList(`Loaded "${list.name}".`);
+    track("load_list");
+  };
+
+  const deleteList = (name) => {
+    if (!confirm(`Delete the saved list "${name}"?`)) return;
+    if (!writeLists(readLists().filter(list => list.name !== name))) {
+      return reportList(`Could not delete: ${STORAGE_FAILED}`);
+    }
+    renderLists();
+    reportList(`Deleted "${name}".`);
+    elements.listName.focus(); // the pressed button no longer exists
   };
 
   /* ---------------- Pre-race preview ------------------------------- */
@@ -1136,7 +1238,13 @@ document.addEventListener("DOMContentLoaded", () => {
     state.finishLine = CONFIG.finishLine();
   });
 
+  elements.saveListBtn.addEventListener("click", saveList);
+  elements.listName.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") saveList();
+  });
+
   // Initialize
+  renderLists();
   loadSavedNames();
   loadRaceHistory();
   initSpeedControl();
