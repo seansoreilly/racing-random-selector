@@ -3,6 +3,27 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+        // Names shared in a link arrive after the #. This must stay above the
+        // analytics tags: it takes them out of the address bar (and keeps the
+        // hashchange event, which carries the URL, from later listeners).
+        (function () {
+            function take(event) {
+                var found = location.hash.indexOf('#names=') === 0;
+                if (found) {
+                    window.__sharedNames = location.hash.slice(7);
+                    history.replaceState(history.state, '', location.pathname + location.search);
+                    window.dispatchEvent(new Event('sharednames'));
+                }
+                if (event && (found || String(event.newURL).indexOf('#names=') !== -1)) {
+                    event.stopImmediatePropagation();
+                }
+            }
+            window.addEventListener('popstate', take);
+            window.addEventListener('hashchange', take);
+            take();
+        })();
+    </script>
     <title>Racing Random Selector - Choose Winners Through Animated Races</title>
     
     <!-- SEO Meta Tags -->
@@ -141,7 +162,23 @@
                                 <button id="clearNames" class="btn-quiet text-xs px-3 py-2">
                                     Clear
                                 </button>
+                                <button type="button" id="copyNamesLink" class="btn-quiet min-h-[44px] sm:min-h-[44px] text-xs px-3 py-2" aria-describedby="linkWarning">
+                                    🔗 Copy link with these names
+                                </button>
                             </div>
+                            <p id="linkWarning" class="mt-2 text-xs text-secondary-600">Anyone with the link can see the names.</p>
+                            <p id="linkStatus" class="mt-1 text-sm text-secondary-700"></p>
+                            <fieldset id="listControls" class="mt-4 pt-3 border-t border-secondary-200">
+                                <legend class="visually-hidden">Saved lists</legend>
+                                <label for="listName" class="block text-sm font-medium text-secondary-700">Save these names as a list</label>
+                                <div class="mt-1 flex gap-2">
+                                    <input type="text" id="listName" maxlength="40" autocomplete="off" placeholder="List name" class="min-w-0 flex-1 min-h-[44px] rounded-lg border border-secondary-300 px-3 py-2 focus-racing">
+                                    <button type="button" id="saveList" class="btn-quiet min-w-[44px] text-sm px-3 py-2">Save list</button>
+                                </div>
+                                <ul id="savedLists" aria-label="Saved lists" class="mt-2 space-y-2"></ul>
+                                <p id="listStatus" class="mt-1 text-sm text-secondary-700"></p>
+                                <p class="mt-1 text-xs text-secondary-600">Lists are kept in this browser only.</p>
+                            </fieldset>
                         </div>
                     </div>
                     

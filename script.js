@@ -140,6 +140,25 @@ const createTimerController = () => {
 };
 
 /* ------------------------------------------------------------------ *
+ * Fair draw: an integer in [0, n) from crypto.getRandomValues. Values past
+ * the last full multiple of n are redrawn, so no result is favoured. The
+ * attempt cap guarantees it terminates (reaching it is not realistically
+ * possible with a working generator).
+ * ------------------------------------------------------------------ */
+const UINT32_RANGE = 2 ** 32;
+const MAX_DRAW_ATTEMPTS = 100;
+
+const randomInt = (n, fill = (buffer) => window.crypto.getRandomValues(buffer)) => {
+  const limit = UINT32_RANGE - (UINT32_RANGE % n);
+  const buffer = new Uint32Array(1);
+  for (let attempt = 0; attempt < MAX_DRAW_ATTEMPTS; attempt++) {
+    fill(buffer);
+    if (buffer[0] < limit) break;
+  }
+  return buffer[0] % n;
+};
+
+/* ------------------------------------------------------------------ *
  * Pure race engine (audit items 7 & 8).
  *
  * Winner contract: the winner is preselected before the race starts and
@@ -251,7 +270,14 @@ document.addEventListener("DOMContentLoaded", () => {
     raceChip: document.getElementById("raceChip"),
     // Only present on the random race generator page.
     fieldSize: document.getElementById("fieldSize"),
-    fillFieldBtn: document.getElementById("fillField")
+    fillFieldBtn: document.getElementById("fillField"),
+    listControls: document.getElementById("listControls"),
+    listName: document.getElementById("listName"),
+    saveListBtn: document.getElementById("saveList"),
+    savedLists: document.getElementById("savedLists"),
+    listStatus: document.getElementById("listStatus"),
+    copyLinkBtn: document.getElementById("copyNamesLink"),
+    linkStatus: document.getElementById("linkStatus")
   };
 
   const timers = createTimerController();
@@ -289,6 +315,11 @@ document.addEventListener("DOMContentLoaded", () => {
     START_X: 20,
     HISTORY_LIMIT: 50,
     HISTORY_VERSION: 1,
+    MAX_LISTS: 10,
+    MAX_LIST_NAME: 40,
+    MAX_LIST_CHARS: 4000,
+    MAX_LINK_NAME: 60,
+    MAX_LINK_CHARS: 8000,
     IDLE_TRACK_BACKGROUND: `linear-gradient(135deg, ${TOKENS.SECONDARY_50}, ${TOKENS.SECONDARY_200})`,
     RACING_TRACK_BACKGROUND: `repeating-linear-gradient(
       90deg,
@@ -345,6 +376,7 @@ document.addEventListener("DOMContentLoaded", () => {
     elements.speedControl.disabled = busy;
     elements.nameInput.disabled = busy;
     if (elements.fillFieldBtn) elements.fillFieldBtn.disabled = busy;
+    elements.listControls.disabled = busy;
 
     const showCountdown = state.phase === PHASE.COUNTDOWN;
     elements.countdownOverlay.classList.toggle("hidden", !showCountdown);
@@ -396,7 +428,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const shuffle = (items) => {
     const copy = [...items];
     for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = randomInt(i + 1);
       [copy[i], copy[j]] = [copy[j], copy[i]];
     }
     return copy;
@@ -406,7 +438,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.participants = [];
     state.nodes = [];
     elements.raceLanes.innerHTML = "";
-    state.selectedWinner = Math.floor(Math.random() * names.length);
+    state.selectedWinner = randomInt(names.length);
     const laneHeight = calculateLaneHeight(names.length);
 
     // Shuffled so each racer gets a unique character while there are enough.
@@ -593,6 +625,7 @@ document.addEventListener("DOMContentLoaded", () => {
       elements.winnerDisplay.innerHTML = "";
       elements.winnerDisplay.appendChild(resultDisplay);
       elements.winnerDisplay.appendChild(createShareControls(winner.name));
+      elements.winnerDisplay.appendChild(createRemoveControls(winner));
 
       announce(`Race finished. Winner: ${winner.name}.`);
 
@@ -670,8 +703,55 @@ document.addEventListener("DOMContentLoaded", () => {
     return controls;
   };
 
+  /* ---------------- Remove winner and race again ------------------- */
+
+  // Drops one line only, so a duplicate of the winner's name stays in.
+  const removeWinnerAndRace = (winner, button, status) => {
+    const lines = elements.nameInput.value.split("\n");
+    let entry = -1;
+    const at = lines.findIndex(line => line.trim() && ++entry === winner.laneIndex);
+    // The list was edited since this race: don't remove somebody else.
+    if (at === -1 || lines[at].trim() !== winner.name) return;
+
+    lines.splice(at, 1);
+    renderNames(lines.join("\n"));
+    saveNames();
+    const remaining = lines.filter(line => line.trim()).length;
+    track("remove_winner", { participant_count: remaining });
+
+    if (remaining < 2) {
+      const message = `${winner.name} removed. Add at least 2 names to race again.`;
+      button.disabled = true;
+      status.textContent = message;
+      announce(message);
+      return;
+    }
+
+    startRace();
+    elements.raceTrackContainer.scrollIntoView({ block: "nearest" });
+  };
+
+  const createRemoveControls = (winner) => {
+    const controls = document.createElement("div");
+    controls.className = "mt-2 flex flex-col items-center gap-2";
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn-quiet min-h-[44px] sm:min-h-[44px] text-sm px-4 py-2";
+    button.textContent = "Remove winner and race again";
+
+    const status = document.createElement("p");
+    status.id = "removeStatus";
+    status.className = "text-sm font-medium";
+
+    button.addEventListener("click", () => removeWinnerAndRace(winner, button, status));
+    controls.append(button, status);
+    return controls;
+  };
+
   const clearRaceDebris = () => {
-    document.querySelectorAll(".running-dust").forEach(dust => dust.remove());
+    // Confetti too: cancelling the timers would otherwise leave it on the page.
+    document.querySelectorAll(".running-dust, .race-confetti").forEach(el => el.remove());
     state.nodes.forEach(nodes => {
       if (nodes.placeLabel) {
         nodes.placeLabel.remove();
@@ -782,6 +862,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const createConfetti = () => {
     const confetti = document.createElement("div");
+    confetti.className = "race-confetti";
     const size = Math.random() * 10 + 5;
     const color = DATA.colorPalette[Math.floor(Math.random() * DATA.colorPalette.length)];
 
@@ -837,11 +918,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
+  // Returns whether the value was stored (storage can be full or blocked).
   const writeStorage = (key, value) => {
     try {
-      if (window.localStorage) window.localStorage.setItem(key, value);
+      if (!window.localStorage) return false;
+      window.localStorage.setItem(key, value);
+      return true;
     } catch (error) {
       console.warn(`Unable to write "${key}" to storage:`, error);
+      return false;
     }
   };
 
@@ -947,6 +1032,155 @@ document.addEventListener("DOMContentLoaded", () => {
       renderHistory();
       track("clear_history");
     }
+  };
+
+  /* ---------------- Saved lists ------------------------------------ */
+
+  const readLists = () => {
+    try {
+      const parsed = JSON.parse(readStorage("raceLists"));
+      return parsed.lists
+        .filter(list => list && typeof list.name === "string" && list.name && typeof list.names === "string")
+        .slice(0, CONFIG.MAX_LISTS);
+    } catch {
+      return []; // nothing saved yet, or not something we wrote
+    }
+  };
+
+  const writeLists = (lists) => writeStorage("raceLists", JSON.stringify({ version: 1, lists }));
+
+  const reportList = (message) => {
+    elements.listStatus.textContent = message;
+    announce(message);
+  };
+
+  const STORAGE_FAILED = "storage is full or blocked in this browser.";
+
+  const createListButton = (text, label, onClick) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn-quiet min-w-[44px] min-h-[44px] sm:min-h-[44px] text-sm px-3 py-2";
+    button.textContent = text;
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", onClick);
+    return button;
+  };
+
+  const renderLists = () => {
+    elements.savedLists.innerHTML = "";
+    readLists().forEach((list) => {
+      const item = document.createElement("li");
+      item.className = "flex items-center gap-2";
+      const title = document.createElement("span");
+      title.className = "min-w-0 flex-1 truncate text-sm font-medium text-secondary-800";
+      title.textContent = list.name;
+      item.append(
+        title,
+        createListButton("Load", `Load list ${list.name}`, () => loadList(list)),
+        createListButton("Delete", `Delete list ${list.name}`, () => deleteList(list.name))
+      );
+      elements.savedLists.appendChild(item);
+    });
+  };
+
+  const saveList = () => {
+    const name = elements.listName.value.trim().slice(0, CONFIG.MAX_LIST_NAME);
+    const names = elements.nameInput.value.split("\n").map(line => line.trim()).filter(Boolean).join("\n");
+    if (!names) return reportList("Add some names first.");
+    if (!name) return reportList("Give the list a name first.");
+    if (names.length > CONFIG.MAX_LIST_CHARS) return reportList("That list is too long to save.");
+
+    const lists = readLists();
+    const existing = lists.findIndex(list => list.name === name);
+    if (existing === -1 && lists.length >= CONFIG.MAX_LISTS) {
+      return reportList(`You can save up to ${CONFIG.MAX_LISTS} lists. Delete one first.`);
+    }
+    if (existing === -1) lists.push({ name, names });
+    else lists[existing] = { name, names };
+
+    if (!writeLists(lists)) return reportList(`Could not save: ${STORAGE_FAILED}`);
+    elements.listName.value = "";
+    renderLists();
+    reportList(existing === -1 ? `Saved "${name}".` : `Updated "${name}".`);
+    track("save_list", { list_count: lists.length });
+  };
+
+  const loadList = (list) => {
+    renderNames(list.names);
+    saveNames();
+    previewFromControls();
+    reportList(`Loaded "${list.name}".`);
+    track("load_list");
+  };
+
+  const deleteList = (name) => {
+    if (!confirm(`Delete the saved list "${name}"?`)) return;
+    if (!writeLists(readLists().filter(list => list.name !== name))) {
+      return reportList(`Could not delete: ${STORAGE_FAILED}`);
+    }
+    renderLists();
+    reportList(`Deleted "${name}".`);
+    elements.listName.focus(); // the pressed button no longer exists
+  };
+
+  /* ---------------- Links that carry the names --------------------- */
+
+  // Names travel in the URL fragment, which browsers never send to a server,
+  // and go to the clipboard only, never to analytics.
+  const reportLink = (message) => {
+    elements.linkStatus.textContent = message;
+    announce(message);
+  };
+
+  const linkNames = (text) => {
+    const all = text.split("\n").map(line => line.trim()).filter(Boolean);
+    const names = all
+      .slice(0, CONFIG.MAX_PARTICIPANTS)
+      .map(name => Array.from(name).slice(0, CONFIG.MAX_LINK_NAME).join(""));
+    const trimmed = names.length < all.length || names.some((name, i) => name !== all[i]);
+    return { names, trimmed };
+  };
+
+  const copyNamesLink = async () => {
+    reportLink("");
+    const { names, trimmed } = linkNames(elements.nameInput.value);
+    if (names.length === 0) return reportLink("Add some names first.");
+
+    try {
+      const encoded = encodeURIComponent(names.join("\n"));
+      if (encoded.length > CONFIG.MAX_LINK_CHARS) return reportLink("These names are too long to fit in a link.");
+      await navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}#names=${encoded}`);
+    } catch (error) {
+      console.warn("Unable to copy the link:", error.name);
+      return reportLink("Could not copy the link.");
+    }
+
+    reportLink(trimmed
+      ? `Link copied. It holds the first ${CONFIG.MAX_PARTICIPANTS} names, up to ${CONFIG.MAX_LINK_NAME} characters each.`
+      : "Link copied.");
+    track("share", { method: "clipboard", content_type: "name_list" });
+  };
+
+  // The head script in index.html has already removed the fragment. The names
+  // are not saved until the visitor edits or races them.
+  const applySharedNames = () => {
+    const raw = window.__sharedNames;
+    delete window.__sharedNames;
+    if (raw === undefined) return;
+    if (raw.length > CONFIG.MAX_LINK_CHARS) return reportLink("That link is too long, so no names were loaded.");
+
+    let names;
+    try {
+      ({ names } = linkNames(decodeURIComponent(raw)));
+    } catch {
+      return reportLink("That link could not be read, so no names were loaded.");
+    }
+    if (names.length === 0) return;
+
+    if (state.phase !== PHASE.IDLE) cleanupRace();
+    renderNames(names.join("\n"));
+    renderPreview();
+    reportLink(`Loaded ${names.length} ${names.length === 1 ? "name" : "names"} from a link.`);
   };
 
   /* ---------------- Pre-race preview ------------------------------- */
@@ -1068,13 +1302,23 @@ document.addEventListener("DOMContentLoaded", () => {
     state.finishLine = CONFIG.finishLine();
   });
 
+  elements.saveListBtn.addEventListener("click", saveList);
+  elements.listName.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") saveList();
+  });
+
+  elements.copyLinkBtn.addEventListener("click", copyNamesLink);
+  window.addEventListener("sharednames", applySharedNames);
+
   // Initialize
+  renderLists();
   loadSavedNames();
   loadRaceHistory();
   initSpeedControl();
   renderPhase();
   renderPreview();
+  applySharedNames();
 
   // Exposed for automated testing of the race lifecycle.
-  window.__race = { state, PHASE, advanceRace, RACE_ENGINE };
+  window.__race = { state, PHASE, advanceRace, RACE_ENGINE, randomInt };
 });
