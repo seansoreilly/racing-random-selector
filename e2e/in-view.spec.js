@@ -7,6 +7,10 @@ const fully = (locator) => expect(locator).toBeInViewport({ ratio: 0.99 });
 for (const [device, viewport] of Object.entries(VIEWPORTS)) {
   test(`${device}: one tap on an empty box shows the countdown, then the whole result`, async ({ page }) => {
     await page.setViewportSize(viewport);
+    // Top lane wins: the first to be scrolled off if the result is too tall.
+    await page.addInitScript(() => {
+      window.crypto.getRandomValues = (buffer) => buffer.fill(0);
+    });
     await page.goto("/");
     await start(page);
     await fully(page.locator(".countdown-display"));

@@ -346,7 +346,7 @@ document.addEventListener("DOMContentLoaded", () => {
     LANE_GAP: 4,
     TRACK_PADDING: 28,
     // Screen height to leave for the result under the track.
-    RESULT_HEIGHT: 230,
+    RESULT_HEIGHT: 250,
     MIN_TRACK_HEIGHT: 240,
     START_X: RACE_ENGINE.START_X,
     HISTORY_LIMIT: 50,
@@ -730,6 +730,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const lastPlace = state.participants[state.finishOrder[state.finishOrder.length - 1]];
     const line = elements.winnerDisplay.querySelector(".last-place");
     if (line && lastPlace) line.textContent = `Last home: ${lastPlace.name} ${lastPlace.emoji}`;
+    const copyOrder = elements.winnerDisplay.querySelector("#copyOrder");
+    if (copyOrder) copyOrder.disabled = false;
   };
 
   const finishRace = () => {
@@ -748,7 +750,7 @@ document.addEventListener("DOMContentLoaded", () => {
       elements.winnerDisplay.appendChild(resultDisplay);
       const actions = document.createElement("div");
       actions.className = "mt-2 flex flex-wrap items-start justify-center gap-x-3 gap-y-2";
-      actions.append(createShareControls(winner.name), createRemoveControls(winner));
+      actions.append(createShareControls(winner.name), createOrderControls(), createRemoveControls(winner));
       elements.winnerDisplay.appendChild(actions);
 
       announce(`Race finished. Winner: ${winner.name}.`);
@@ -816,7 +818,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "btn-quiet text-sm px-4 py-2";
+    button.className = "btn-quiet text-xs sm:text-sm px-2 sm:px-4 py-2";
     button.textContent = "Share result";
 
     const status = document.createElement("p");
@@ -824,6 +826,40 @@ document.addEventListener("DOMContentLoaded", () => {
     status.className = "text-sm font-medium";
 
     button.addEventListener("click", () => shareResult(winnerName, status));
+    controls.append(button, status);
+    return controls;
+  };
+
+  // Ready once the last racer is home: the order isn't settled before then.
+  const createOrderControls = () => {
+    const controls = document.createElement("div");
+    controls.className = "flex flex-col items-center gap-1";
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "copyOrder";
+    button.disabled = true;
+    button.className = "btn-quiet min-h-[44px] sm:min-h-[44px] text-xs sm:text-sm px-2 sm:px-4 py-2 disabled:opacity-50";
+    button.textContent = "Copy finishing order";
+
+    const status = document.createElement("p");
+    status.id = "orderStatus";
+    status.className = "text-sm font-medium";
+
+    button.addEventListener("click", async () => {
+      const text = state.finishOrder
+        .map((lane, place) => `${place + 1}. ${state.participants[lane].name}`)
+        .join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        status.textContent = "Finishing order copied.";
+        track("share", { method: "clipboard", content_type: "finishing_order" });
+      } catch (error) {
+        console.warn("Unable to copy the finishing order:", error.name);
+        status.textContent = "Could not copy the finishing order.";
+      }
+      announce(status.textContent);
+    });
     controls.append(button, status);
     return controls;
   };
@@ -861,7 +897,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "btn-quiet min-h-[44px] sm:min-h-[44px] text-sm px-4 py-2";
+    button.className = "btn-quiet min-h-[44px] sm:min-h-[44px] text-xs sm:text-sm px-2 sm:px-4 py-2";
     button.textContent = "Remove winner and race again";
 
     const status = document.createElement("p");
