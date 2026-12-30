@@ -40,7 +40,7 @@ Our algorithm ensures true randomness while creating an engaging visual experien
 
 ### 🎯 **Smart Features**
 
-- **Up to 20 Participants**: Add as many as 20 names per race
+- **Any Number of Entries**: Up to 20 race; with more, the winner is drawn from every entry
 - **One-Click Demo**: Try with sample data instantly
 - **Mobile Optimized**: Perfect experience on any device
 

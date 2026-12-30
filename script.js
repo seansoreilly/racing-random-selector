@@ -328,6 +328,7 @@ document.addEventListener("DOMContentLoaded", () => {
     participants: [],
     nodes: [],
     selectedWinner: 0,
+    entryCount: 0, // everyone in the draw, which can be more than race
     countdown: 3,
     finishLine: 0,
     speedSetting: 70,
@@ -459,7 +460,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const renderLimitNotice = () => {
     const count = splitNames(elements.nameInput.value).length;
     elements.limitNotice.textContent = count > CONFIG.MAX_PARTICIPANTS
-      ? `${count} names, only the first ${CONFIG.MAX_PARTICIPANTS} will race`
+      ? `${count} names: the winner is drawn from all of them, and ${CONFIG.MAX_PARTICIPANTS} race`
       : "";
   };
 
@@ -494,22 +495,39 @@ document.addEventListener("DOMContentLoaded", () => {
     return copy;
   };
 
+  // The draw. Every entry has the same chance of winning; if there are more
+  // than can race, the winner runs against others picked at random, in list order.
+  const drawField = (names) => {
+    const winner = randomInt(names.length);
+    let entries = names.map((_, index) => index);
+    if (names.length > CONFIG.MAX_PARTICIPANTS) {
+      const others = shuffle(entries.filter(index => index !== winner));
+      entries = [winner, ...others.slice(0, CONFIG.MAX_PARTICIPANTS - 1)].sort((a, b) => a - b);
+    }
+    return {
+      field: entries.map(entry => ({ name: names[entry], entry })),
+      winnerLane: entries.indexOf(winner)
+    };
+  };
+
   const initializeParticipants = (names) => {
     state.participants = [];
     state.nodes = [];
     elements.raceLanes.innerHTML = "";
-    state.selectedWinner = randomInt(names.length);
-    const laneHeight = calculateLaneHeight(names.length);
+    const { field, winnerLane } = drawField(names);
+    state.entryCount = names.length;
+    state.selectedWinner = winnerLane;
+    const laneHeight = calculateLaneHeight(field.length);
 
     // Shuffled so each racer gets a unique character while there are enough.
     const availableCharacters = shuffle(DATA.themes[theme] || DATA.characterSet);
 
-    names.forEach((name, index) => {
+    field.forEach(({ name, entry }, index) => {
       const color = DATA.colorPalette[index % DATA.colorPalette.length];
       const character = availableCharacters[index % availableCharacters.length];
 
       const participant = {
-        name, color, emoji: character.emoji, x: CONFIG.START_X,
+        name, entry, color, emoji: character.emoji, x: CONFIG.START_X,
         y: index * laneHeight + laneHeight / 2, speed: 0,
         baseSpeed: 1 + Math.random() * 0.5, finished: false,
         winning: index === state.selectedWinner,
@@ -750,14 +768,19 @@ document.addEventListener("DOMContentLoaded", () => {
     if (copyOrder) copyOrder.disabled = false;
   };
 
+  // Said only when not everyone could race.
+  const drawnFromText = (entryCount) =>
+    entryCount > CONFIG.MAX_PARTICIPANTS ? `Drawn from ${entryCount} entries` : "";
+
   const finishRace = () => {
     try {
       const winner = state.participants[state.finishOrder[0]];
 
+      const drawnFrom = drawnFromText(state.entryCount);
       const resultDisplay = document.createElement("div");
       resultDisplay.className = "race-result-display";
       resultDisplay.innerHTML = `
-        <div class="result-header">🏁 Race results</div>
+        <div class="result-header">🏁 ${drawnFrom || "Race results"}</div>
         <div class="winner-name">🥇 ${escapeHtml(winner.name)} ${escapeHtml(winner.emoji)}</div>
         <div class="last-place">Others still finishing…</div>
       `;
@@ -766,19 +789,21 @@ document.addEventListener("DOMContentLoaded", () => {
       elements.winnerDisplay.appendChild(resultDisplay);
       const actions = document.createElement("div");
       actions.className = "mt-2 flex flex-wrap items-start justify-center gap-x-3 gap-y-2";
-      actions.append(createShareControls(winner.name, state.participants.length), createOrderControls(), createRemoveControls(winner));
+      actions.append(createShareControls(winner.name, state.entryCount), createOrderControls(), createRemoveControls(winner));
       elements.winnerDisplay.appendChild(actions);
 
-      announce(`Race finished. Winner: ${winner.name}.`);
+      announce(`Race finished. Winner: ${winner.name}.${drawnFrom ? ` ${drawnFrom}.` : ""}`);
 
       addResultToHistory({
         participant: winner.name,
         color: winner.color,
         character: winner.emoji,
+        entries: state.entryCount,
         timestamp: new Date().toLocaleString()
       });
 
       track("selection_generated", {
+        entry_count: state.entryCount,
         participant_count: state.participants.length,
         speed: speedLabel(),
         names_source: state.namesSource
@@ -799,7 +824,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // The winner's name goes to the share sheet or clipboard only, never to analytics.
   // In the link it travels after the #, which browsers don't send to a server.
   const shareResult = async (winnerName, entryCount, status) => {
-    const text = `${winnerName} won the race!`;
+    const drawnFrom = drawnFromText(entryCount);
+    const text = `${winnerName} won the race!${drawnFrom ? ` ${drawnFrom}.` : ""}`;
     const shortName = Array.from(winnerName).slice(0, CONFIG.MAX_LINK_NAME).join("");
     const report = (message) => {
       status.textContent = message;
@@ -871,9 +897,11 @@ document.addEventListener("DOMContentLoaded", () => {
     status.className = "text-sm font-medium";
 
     button.addEventListener("click", async () => {
-      const text = state.finishOrder
-        .map((lane, place) => `${place + 1}. ${state.participants[lane].name}`)
-        .join("\n");
+      const places = state.finishOrder
+        .map((lane, place) => `${place + 1}. ${state.participants[lane].name}`);
+      const drawnFrom = drawnFromText(state.entryCount);
+      if (drawnFrom) places.unshift(`${drawnFrom}; ${places.length} raced.`);
+      const text = places.join("\n");
       try {
         await navigator.clipboard.writeText(text);
         status.textContent = "Finishing order copied.";
@@ -894,9 +922,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const removeWinnerAndRace = (winner, button, status) => {
     const names = splitNames(elements.nameInput.value);
     // The list was edited since this race: don't remove somebody else.
-    if (names[winner.laneIndex] !== winner.name) return;
+    if (names[winner.entry] !== winner.name) return;
 
-    names.splice(winner.laneIndex, 1);
+    names.splice(winner.entry, 1);
     renderNames(names.join("\n"));
     saveNames();
     const remaining = names.length;
@@ -969,10 +997,6 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
 
-      if (names.length > CONFIG.MAX_PARTICIPANTS) {
-        names.splice(CONFIG.MAX_PARTICIPANTS);
-      }
-
       const joined = names.join("\n");
       state.namesSource = joined === DATA.sampleNames.join("\n") ? "demo"
         : joined === state.randomField ? "random" : "typed";
@@ -986,7 +1010,8 @@ document.addEventListener("DOMContentLoaded", () => {
       initializeParticipants(names);
       // Sent at Start so abandoned races are counted. Never add names here.
       track("race_started", {
-        participant_count: names.length,
+        entry_count: state.entryCount,
+        participant_count: state.participants.length,
         speed: speedLabel(),
         names_source: state.namesSource
       });
@@ -1102,6 +1127,7 @@ document.addEventListener("DOMContentLoaded", () => {
       participant: typeof entry.participant === "string" && entry.participant ? entry.participant : "Unknown Racer",
       color: safeColor(entry.color),
       character: typeof entry.character === "string" && entry.character ? entry.character : "🏃",
+      entries: Number.isInteger(entry.entries) ? entry.entries : 0,
       timestamp: typeof entry.timestamp === "string" && entry.timestamp ? entry.timestamp : new Date().toLocaleString()
     };
   };
@@ -1189,7 +1215,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="result-color" style="background-color: ${escapeHtml(safeColor(entry.color))}">${escapeHtml(entry.character)}</div>
         <div class="result-info">
           <div class="result-winner">🏆 ${escapeHtml(entry.participant)}</div>
-          <div class="result-time">${escapeHtml(entry.timestamp)}</div>
+          <div class="result-time">${escapeHtml([entry.timestamp, drawnFromText(entry.entries)].filter(Boolean).join(" · "))}</div>
         </div>
       `;
       elements.resultsContainer.appendChild(resultElement);
@@ -1285,7 +1311,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const names = splitNames(elements.nameInput.value).join("\n");
     if (!names) return reportList("Add some names first.");
     if (!name) return reportList("Give the list a name first.");
-    if (names.length > CONFIG.MAX_LIST_CHARS) return reportList("That list is too long to save.");
+    if (names.length > CONFIG.MAX_LIST_CHARS) return reportList(`That list is too long to save (${CONFIG.MAX_LIST_CHARS} characters at most).`);
 
     const lists = readLists();
     const existing = lists.findIndex(list => list.name === name);
@@ -1335,12 +1361,12 @@ document.addEventListener("DOMContentLoaded", () => {
       .slice(0, CONFIG.MAX_PARTICIPANTS)
       .map(name => Array.from(name).slice(0, CONFIG.MAX_LINK_NAME).join(""));
     const trimmed = names.length < all.length || names.some((name, i) => name !== all[i]);
-    return { names, trimmed };
+    return { names, trimmed, total: all.length };
   };
 
   const copyNamesLink = async () => {
     reportLink("");
-    const { names, trimmed } = linkNames(elements.nameInput.value);
+    const { names, trimmed, total } = linkNames(elements.nameInput.value);
     if (names.length === 0) return reportLink("Add some names first.");
 
     try {
@@ -1353,7 +1379,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     reportLink(trimmed
-      ? `Link copied. It holds the first ${CONFIG.MAX_PARTICIPANTS} names, up to ${CONFIG.MAX_LINK_NAME} characters each.`
+      ? `Link copied. It holds ${names.length < total ? `the first ${names.length} of your ${total} names` : "your names"}, up to ${CONFIG.MAX_LINK_NAME} characters each.`
       : "Link copied.");
     track("share", { method: "clipboard", content_type: "name_list" });
   };
@@ -1415,6 +1441,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch {
       names = [];
     }
+    // Until Start draws the field, line up the first names.
     if (names.length > CONFIG.MAX_PARTICIPANTS) names = names.slice(0, CONFIG.MAX_PARTICIPANTS);
 
     if (names.length === 0) {
@@ -1542,5 +1569,5 @@ document.addEventListener("DOMContentLoaded", () => {
   applySharedResult();
 
   // Exposed for automated testing of the race lifecycle.
-  window.__race = { state, PHASE, advanceRace, RACE_ENGINE, randomInt };
+  window.__race = { state, PHASE, advanceRace, RACE_ENGINE, randomInt, drawField };
 });

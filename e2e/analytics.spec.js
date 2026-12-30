@@ -12,5 +12,5 @@ test("race_started is sent at Start with counts only, never names", async ({ pag
   await page.getByRole("button", { name: /start race/i }).click();
 
   await expect.poll(() => logs.length).toBe(1);
-  expect(logs[0]).toEqual({ participant_count: 2, speed: "fast", names_source: "typed" });
+  expect(logs[0]).toEqual({ entry_count: 2, participant_count: 2, speed: "fast", names_source: "typed" });
 });

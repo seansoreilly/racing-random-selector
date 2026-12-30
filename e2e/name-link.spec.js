@@ -27,7 +27,7 @@ test.describe("Copy link with these names", () => {
     const names = ["Zoë & Bo", "x".repeat(70), ...Array.from({ length: 20 }, (_, i) => `N${i}`)];
     await nameBox(page).fill(names.join("\n"));
     await copyButton(page).click();
-    await expect(linkStatus(page)).toContainText("first 20 names");
+    await expect(linkStatus(page)).toContainText("first 20 of your 22 names");
     const [link] = await copied(page);
     expect(link).toMatch(/\/car-race-name-picker#names=/);
 

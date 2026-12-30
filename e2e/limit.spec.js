@@ -11,7 +11,7 @@ test("says by the box how many of a long list will race, without a pop-up", asyn
   await page.goto("/");
   const notice = page.locator("#limitNotice");
   await page.locator("#nameInput").fill(entrants(30));
-  await expect(notice).toHaveText("30 names, only the first 20 will race");
+  await expect(notice).toHaveText("30 names: the winner is drawn from all of them, and 20 race");
   await page.getByRole("button", { name: /start race/i }).click();
   await expect(page.locator(".racer")).toHaveCount(20);
   expect(dialogs).toEqual([]);
