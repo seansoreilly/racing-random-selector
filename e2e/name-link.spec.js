@@ -31,6 +31,8 @@ test.describe("Copy link with these names", () => {
     const [link] = await copied(page);
     expect(link).toMatch(/\/car-race-name-picker#names=/);
 
+    // Let the typing debounce save first, or it can overwrite the next line.
+    await expect.poll(() => page.evaluate(() => window.localStorage.getItem("raceNames"))).toContain("N0");
     await page.evaluate(() => window.localStorage.setItem("raceNames", "Mine\nAlso mine"));
     await page.goto("/");
     await page.goto(link);
@@ -103,11 +105,13 @@ test.describe("Copy link with these names", () => {
     await expect(nameBox(page)).toHaveValue("Thirdperson\nFourthperson");
     await copyButton(page).click();
     await expect(linkStatus(page)).toHaveText("Link copied.");
+    await page.evaluate(() => (window.location.hash = "#won=Fifthperson&of=9"));
+    await expect(page.locator("#sharedResult")).toContainText("Fifthperson");
 
     const seen = await everythingSeen();
     expect(seen).toContain("name_list");
     const others = [...requests.filter((r) => !r.startsWith(`${PRODUCTION}/#names=`)), ...logs].join("\n");
-    for (const leak of ["names=", "Secretname", "Otherperson", "Thirdperson", "Fourthperson"]) {
+    for (const leak of ["names=", "won=", "Secretname", "Otherperson", "Thirdperson", "Fourthperson", "Fifthperson"]) {
       expect(seen).not.toContain(leak);
       expect(others).not.toContain(leak);
     }

@@ -4,18 +4,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script>
-        // Names shared in a link arrive after the #. This must stay above the
-        // analytics tags: it takes them out of the address bar (and keeps the
-        // hashchange event, which carries the URL, from later listeners).
+        // Names or a result shared in a link arrive after the #. This must stay
+        // above the analytics tags: it takes them out of the address bar (and
+        // keeps the hashchange event, which carries the URL, from later listeners).
         (function () {
+            var shared = /#(names|won)=/;
             function take(event) {
-                var found = location.hash.indexOf('#names=') === 0;
+                var found = location.hash.search(shared) === 0;
                 if (found) {
-                    window.__sharedNames = location.hash.slice(7);
+                    var isNames = location.hash.indexOf('#names=') === 0;
+                    window[isNames ? '__sharedNames' : '__sharedResult'] = location.hash.slice(isNames ? 7 : 5);
                     history.replaceState(history.state, '', location.pathname + location.search);
-                    window.dispatchEvent(new Event('sharednames'));
+                    window.dispatchEvent(new Event(isNames ? 'sharednames' : 'sharedresult'));
                 }
-                if (event && (found || String(event.newURL).indexOf('#names=') !== -1)) {
+                if (event && (found || shared.test(String(event.newURL)))) {
                     event.stopImmediatePropagation();
                 }
             }
@@ -139,6 +141,11 @@
 
         <!-- Main Content -->
         <main class="animate-slide-up">
+            <!-- Filled from a shared link; see applySharedResult in script.js -->
+            <div id="sharedResult" class="panel-racing p-4 mb-6 text-center" hidden>
+                <p id="sharedResultText" class="font-semibold text-secondary-800 break-words"></p>
+                <p class="mt-1 text-xs text-secondary-600">Shared by someone else and not verified: anyone can make a link like this.</p>
+            </div>
             <!-- Responsive Layout: Mobile-first, then Desktop 3-column -->
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8 mb-8">
                 <!-- Input Section - Left Column -->
@@ -154,7 +161,29 @@
                         <div class="p-4">
                             <!-- page:field-controls -->
                             <label for="nameInput" class="visually-hidden">Participant names, one per line</label>
-                            <textarea id="nameInput" placeholder="Enter participant names (one per line)&#10;&#10;Example:&#10;Lightning McQueen&#10;Speed Racer&#10;Fast & Furious" class="racing-input min-h-[180px] sm:min-h-[200px] resize-none focus-racing"></textarea>
+                            <textarea id="nameInput" placeholder="Enter participant names (one per line)&#10;&#10;Example:&#10;Lightning McQueen&#10;Speed Racer&#10;Fast & Furious" class="racing-input min-h-[132px] sm:min-h-[200px] resize-none focus-racing"></textarea>
+                            <p id="limitNotice" class="mt-1 text-sm font-medium text-accent-800" role="status"></p>
+                            <p id="formError" class="mt-1 text-sm font-semibold text-primary-700" role="alert"></p>
+                            <div class="mt-3 flex gap-2">
+                                <button type="button" id="startRace" class="btn-racing flex-1 text-lg sm:text-xl">
+                                    🏁 Start race
+                                </button>
+                                <button type="button" id="newRace" class="btn-quiet text-sm px-3 py-2">
+                                    New race
+                                </button>
+                            </div>
+                            <div class="mt-3 space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <label for="speedControl" class="text-sm font-medium text-secondary-700">Race Speed:</label>
+                                    <span id="speedValue" class="text-primary-600 font-bold px-3 py-0.5 bg-primary-50 rounded-full"></span>
+                                </div>
+                                <input type="range" id="speedControl" min="0" max="100" value="70" aria-describedby="speedValue"
+                                       class="w-full h-3 bg-secondary-200 rounded-lg appearance-none cursor-pointer slider-thumb focus-racing">
+                                <div class="flex justify-between text-xs text-secondary-500 font-medium">
+                                    <span>🐢 Slower</span>
+                                    <span>🚀 Faster</span>
+                                </div>
+                            </div>
                             <div class="mt-3 flex flex-wrap gap-2">
                                 <button id="loadDemo" class="btn-quiet text-xs px-3 py-2">
                                     ✨ Load demo
@@ -181,30 +210,6 @@
                             </fieldset>
                         </div>
                     </div>
-                    
-                    <!-- Race Settings Panel -->
-                    <div class="panel-racing">
-                        <div class="bg-gradient-to-r from-secondary-50 to-white p-4 border-b border-secondary-200">
-                            <h2 class="text-lg sm:text-xl font-bold text-secondary-800 flex items-center gap-3">
-                                <span aria-hidden="true">🎚️</span>
-                                <span>Race Settings</span>
-                            </h2>
-                        </div>
-                        <div class="p-4 space-y-4">
-                            <div class="space-y-3">
-                                <div class="flex items-center justify-between">
-                                    <label for="speedControl" class="text-sm font-medium text-secondary-700">Race Speed:</label>
-                                    <span id="speedValue" class="text-primary-600 font-bold text-lg px-3 py-1 bg-primary-50 rounded-full"></span>
-                                </div>
-                                <input type="range" id="speedControl" min="0" max="100" value="70" aria-describedby="speedValue"
-                                       class="w-full h-3 bg-secondary-200 rounded-lg appearance-none cursor-pointer slider-thumb focus-racing">
-                                <div class="flex justify-between text-xs text-secondary-500 font-medium">
-                                    <span>🐢 Slower</span>
-                                    <span>🚀 Faster</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
                 </div>
 
                 <!-- Race Section - Right Column (spans 2 columns on large screens) -->
@@ -224,7 +229,7 @@
                         <div class="p-4 flex-grow flex flex-col">
                             <div id="raceTrackContainer" class="race-track relative">
                                 <div class="finish-line"></div>
-                                <div id="raceLanes" class="space-y-2 p-4"></div>
+                                <div id="raceLanes" class="space-y-1 p-3"></div>
                                 <div id="countdownOverlay" class="absolute inset-0 bg-racing-black bg-opacity-60 flex items-center justify-center hidden backdrop-blur-sm">
                                     <div class="countdown-display"></div>
                                 </div>
@@ -236,16 +241,6 @@
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <!-- Action Buttons -->
-            <div class="flex flex-wrap justify-center items-center gap-4 mb-8">
-                <button id="newRace" class="btn-quiet text-sm px-4 py-2">
-                    New race
-                </button>
-                <button id="startRace" class="btn-racing text-lg sm:text-xl px-6 sm:px-8 py-3 sm:py-4">
-                    🏁 Start race
-                </button>
             </div>
 
             <!-- Results Section -->

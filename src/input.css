@@ -16,7 +16,8 @@
     @apply scale-95;
   }
 
-  .btn-racing:disabled {
+  .btn-racing:disabled,
+  .btn-racing[aria-disabled="true"] {
     @apply opacity-50 cursor-not-allowed hover:bg-racing-red;
   }
 
@@ -87,7 +88,7 @@
   }
 
   .racer {
-    @apply absolute left-0 z-10 transition-transform duration-100 gpu-accelerated;
+    @apply absolute left-0 top-0 bottom-0 z-10 flex items-center transition-transform duration-100 gpu-accelerated;
   }
 
   /* Emoji + name travel together as a single chip; the wobble runs on the
@@ -95,6 +96,25 @@
   .racer-chip {
     @apply flex items-center gap-2 bg-white bg-opacity-95 rounded-full
            pl-2 pr-3 py-1 border border-secondary-200 shadow-md whitespace-nowrap;
+  }
+
+  .racer-animal {
+    font-size: 26px;
+    line-height: 1;
+  }
+
+  /* Short lanes, so a big field still fits on one screen. */
+  .race-track--compact .racer-chip {
+    @apply py-0 gap-1;
+  }
+
+  .race-track--compact .racer-animal {
+    font-size: 20px;
+    line-height: 1.2;
+  }
+
+  .race-track--compact .racer-name {
+    @apply text-xs;
   }
 
   .racer.running .racer-chip {
@@ -106,7 +126,8 @@
   }
 
   .racer-name {
-    @apply text-sm font-bold text-racing-black;
+    @apply text-sm font-bold text-racing-black min-w-0 truncate;
+    max-width: 11rem;
   }
 
   .place-label {
@@ -131,7 +152,7 @@
 
   /* Winner display: the one loud moment on the page. */
   .winner-celebration {
-    @apply p-6 rounded-xl text-center text-racing-black
+    @apply p-3 rounded-xl text-center text-racing-black
            bg-gradient-to-r from-racing-yellow via-accent-300 to-racing-yellow
            shadow-xl border-2 border-accent-500;
     animation: bounceIn 0.6s cubic-bezier(0.68, -0.55, 0.265, 1.55);
@@ -142,11 +163,11 @@
   }
 
   .winner-name {
-    @apply font-display text-3xl sm:text-4xl font-semibold mt-1;
+    @apply font-display text-2xl sm:text-3xl font-semibold mt-1 break-words;
   }
 
   .last-place {
-    @apply text-sm text-accent-800 mt-2 opacity-80;
+    @apply text-sm text-accent-800 mt-1 opacity-80;
   }
 
   /* Race history rows */
@@ -196,13 +217,10 @@
   }
 }
 
-/* Landing pages: wrap long names on phones so racers stay on the track. */
+/* Narrow tracks need the room for the race itself. */
 @media (max-width: 639px) {
-  [data-page] .racer-name {
-    max-width: 5rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    line-height: 1.15;
+  .racer-name {
+    max-width: 6rem;
   }
 }
 

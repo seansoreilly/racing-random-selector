@@ -27,6 +27,14 @@ const TOKENS = {
 const DEFAULT_COLOR = TOKENS.RACING_BLUE;
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
+// One name per line. A list typed on a single line may use commas instead;
+// with more than one line, commas stay part of the names.
+const splitNames = (text) => {
+  const lines = text.trim().split("\n");
+  const parts = lines.length === 1 ? lines[0].split(",") : lines;
+  return parts.map(name => name.trim()).filter(Boolean);
+};
+
 // Colours come from localStorage (untrusted); only accept #rgb / #rrggbb.
 const safeColor = (value) =>
   typeof value === "string" && HEX_COLOR_PATTERN.test(value) ? value : DEFAULT_COLOR;
@@ -176,21 +184,45 @@ const randomInt = (n, fill = (buffer) => window.crypto.getRandomValues(buffer)) 
  * is deterministic under test.
  * ------------------------------------------------------------------ */
 const RACE_ENGINE = {
-  BASE_SPEED: 5 / 3,
+  START_X: 20,
+  TICK_MS: 48,
+  // How long the winner takes to cross, whatever the track width:
+  // [speed slider value, milliseconds], joined by straight lines.
+  DURATIONS: [[0, 10000], [70, 4600], [100, 2800]],
   CATCHUP_GAP_RATIO: 0.3,
   // Winner keeps pace with the quicker half of the field...
   WINNER_PACE: 1.25,
   // ...then surges over the closing stretch.
   WINNER_SURGE_FROM: 0.6,
   WINNER_SURGE: 1.35,
-  // How far short of the line a non-winner is held while the winner runs.
+  // How far short of the line every non-winner stops, so the winner is always
+  // the racer furthest forward. All chips share one width, so comparing x
+  // compares their front edges.
   HOLD_BACK_PX: 12
+};
+
+const raceDurationMs = (speedSetting) => {
+  const points = RACE_ENGINE.DURATIONS;
+  const next = points.findIndex(([value]) => value >= speedSetting);
+  if (next <= 0) return points[next === 0 ? 0 : points.length - 1][1];
+  const [fromValue, fromMs] = points[next - 1];
+  const [toValue, toMs] = points[next];
+  return fromMs + (toMs - fromMs) * (speedSetting - fromValue) / (toValue - fromValue);
+};
+
+// Base step per tick that brings the winner home in the target time: its
+// average pace is WINNER_PACE * 1.1, surging over the last stretch.
+const baseStep = (travel, speedSetting) => {
+  const { WINNER_PACE, WINNER_SURGE_FROM, WINNER_SURGE, TICK_MS } = RACE_ENGINE;
+  const effort = WINNER_SURGE_FROM + (1 - WINNER_SURGE_FROM) / WINNER_SURGE;
+  const ticks = raceDurationMs(speedSetting) / TICK_MS;
+  return travel * effort / (WINNER_PACE * 1.1 * ticks);
 };
 
 const advanceRace = (race, rng) => {
   const { participants, finishLine, speedSetting } = race;
-  const raceFactor = 1 - speedSetting / 100;
-  const speedScale = 1 - raceFactor * 0.8;
+  const travel = finishLine - RACE_ENGINE.START_X;
+  const step = baseStep(travel, speedSetting);
 
   // Leader is computed once per tick rather than once per participant.
   let leaderX = -Infinity;
@@ -205,18 +237,17 @@ const advanceRace = (race, rng) => {
     const participant = participants[i];
     if (participant.finished) continue;
 
-    let maxSpeed = RACE_ENGINE.BASE_SPEED;
+    let maxSpeed = step;
 
     if (participant.winning) {
       maxSpeed *= RACE_ENGINE.WINNER_PACE * (1.05 + rng() * 0.1);
-      if (participant.x / finishLine > RACE_ENGINE.WINNER_SURGE_FROM) maxSpeed *= RACE_ENGINE.WINNER_SURGE;
+      if ((participant.x - RACE_ENGINE.START_X) / travel > RACE_ENGINE.WINNER_SURGE_FROM) maxSpeed *= RACE_ENGINE.WINNER_SURGE;
     } else {
       maxSpeed *= participant.baseSpeed;
       if (rng() < 0.05) maxSpeed *= 1.5;
-      if (leaderX - participant.x > finishLine * RACE_ENGINE.CATCHUP_GAP_RATIO) maxSpeed *= 1.2;
+      if (leaderX - participant.x > travel * RACE_ENGINE.CATCHUP_GAP_RATIO) maxSpeed *= 1.2;
     }
 
-    maxSpeed *= speedScale;
     participant.x += maxSpeed * (0.8 + rng() * 0.4);
 
     // Winner contract: nobody may cross before the selected winner does.
@@ -225,8 +256,10 @@ const advanceRace = (race, rng) => {
       if (participant.x > ceiling) participant.x = ceiling;
     }
 
-    if (participant.x >= finishLine) {
-      participant.x = finishLine;
+    // Non-winners only finish once the winner has, and stop just short.
+    const stop = participant.winning ? finishLine : finishLine - RACE_ENGINE.HOLD_BACK_PX;
+    if ((participant.winning || winnerFinished) && participant.x >= stop) {
+      participant.x = stop;
       participant.finished = true;
       newlyFinished.push(participant);
     }
@@ -271,6 +304,10 @@ document.addEventListener("DOMContentLoaded", () => {
     // Only present on the random race generator page.
     fieldSize: document.getElementById("fieldSize"),
     fillFieldBtn: document.getElementById("fillField"),
+    sharedResult: document.getElementById("sharedResult"),
+    sharedResultText: document.getElementById("sharedResultText"),
+    limitNotice: document.getElementById("limitNotice"),
+    formError: document.getElementById("formError"),
     listControls: document.getElementById("listControls"),
     listName: document.getElementById("listName"),
     saveListBtn: document.getElementById("saveList"),
@@ -299,20 +336,30 @@ document.addEventListener("DOMContentLoaded", () => {
     finishOrder: [],
     allFinished: false,
     raceInterval: null,
+    raceStartedAt: 0,
+    ticks: 0,
     history: []
   };
 
   // Constants
   const CONFIG = {
-    FINISH_LINE_OFFSET: 170,
-    finishLine: () => elements.raceTrackContainer.clientWidth - CONFIG.FINISH_LINE_OFFSET,
+    // Gap between the winner's front edge and the end of the lane.
+    FINISH_GAP: 2,
+    MIN_TRAVEL: 40,
     MAX_PARTICIPANTS: 20,
-    FRAME_MS: 48,
-    LANE_HEIGHT: 64,
-    LANE_GAP: 8,
-    TRACK_PADDING: 40,
-    RACER_HALF_HEIGHT: 18,
-    START_X: 20,
+    COUNTDOWN_STEP_MS: 600,
+    // Most ticks made up at once after the browser has stalled the timer.
+    MAX_CATCH_UP: 20,
+    // Lanes shrink to fit the screen, down to the smallest that stays legible.
+    MAX_LANE_HEIGHT: 64,
+    MIN_LANE_HEIGHT: 32,
+    COMPACT_BELOW: 44,
+    LANE_GAP: 4,
+    TRACK_PADDING: 28,
+    // Screen height to leave for the result under the track.
+    RESULT_HEIGHT: 250,
+    MIN_TRACK_HEIGHT: 240,
+    START_X: RACE_ENGINE.START_X,
     HISTORY_LIMIT: 50,
     HISTORY_VERSION: 1,
     MAX_LISTS: 10,
@@ -372,7 +419,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (elements.raceChip) elements.raceChip.textContent = CHIP_TEXT[state.phase];
 
-    elements.startRaceBtn.disabled = busy;
+    // aria-disabled, not disabled: the button keeps focus while the race runs.
+    elements.startRaceBtn.setAttribute("aria-disabled", String(busy));
     elements.speedControl.disabled = busy;
     elements.nameInput.disabled = busy;
     if (elements.fillFieldBtn) elements.fillFieldBtn.disabled = busy;
@@ -408,8 +456,16 @@ document.addEventListener("DOMContentLoaded", () => {
     elements.speedValue.textContent = speedLabelFor(value);
   };
 
+  const renderLimitNotice = () => {
+    const count = splitNames(elements.nameInput.value).length;
+    elements.limitNotice.textContent = count > CONFIG.MAX_PARTICIPANTS
+      ? `${count} names, only the first ${CONFIG.MAX_PARTICIPANTS} will race`
+      : "";
+  };
+
   const renderNames = (value) => {
     elements.nameInput.value = value == null ? "" : String(value);
+    renderLimitNotice();
   };
 
   const initSpeedControl = () => {
@@ -420,7 +476,11 @@ document.addEventListener("DOMContentLoaded", () => {
   const parseNames = () => {
     const rawInput = elements.nameInput.value.trim();
     if (!rawInput) throw new Error("No names entered");
-    return rawInput.split("\n").map(name => name.trim()).filter(name => name.length > 0);
+    return splitNames(rawInput);
+  };
+
+  const showError = (message) => {
+    elements.formError.textContent = message;
   };
 
   /* ---------------- Participant setup ------------------------------ */
@@ -463,7 +523,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     document.querySelectorAll(".background-element").forEach(el => el.remove());
-    state.finishLine = CONFIG.finishLine();
+    fitTrack();
     renderRacers();
   };
 
@@ -478,7 +538,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const racer = document.createElement("div");
     racer.className = "racer";
     racer.id = `racer-${index}`;
-    racer.style.top = `${laneHeight / 2 - CONFIG.RACER_HALF_HEIGHT}px`;
     // `.racer` is the positioned element, so it is what we animate.
     racer.style.transform = `translateX(${CONFIG.START_X}px) translateZ(0)`;
 
@@ -490,13 +549,12 @@ document.addEventListener("DOMContentLoaded", () => {
     animal.className = "racer-animal";
     animal.textContent = emoji;
     animal.style.color = color;
-    animal.style.fontSize = "26px";
-    animal.style.lineHeight = "1";
 
     const nameLabel = document.createElement("div");
     nameLabel.className = "racer-name";
     nameLabel.id = `name-${index}`;
     nameLabel.textContent = name;
+    nameLabel.title = name;
 
     animalContainer.append(animal, nameLabel);
     racer.appendChild(animalContainer);
@@ -509,9 +567,36 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const calculateLaneHeight = (participantCount) => {
     const gaps = Math.max(0, participantCount - 1) * CONFIG.LANE_GAP;
-    const height = Math.max(participantCount * CONFIG.LANE_HEIGHT + gaps + CONFIG.TRACK_PADDING, 240);
+    const free = window.innerHeight - CONFIG.RESULT_HEIGHT - CONFIG.TRACK_PADDING - gaps;
+    const lane = Math.min(CONFIG.MAX_LANE_HEIGHT,
+      Math.max(CONFIG.MIN_LANE_HEIGHT, Math.floor(free / participantCount)));
+    const height = Math.max(participantCount * lane + gaps + CONFIG.TRACK_PADDING, CONFIG.MIN_TRACK_HEIGHT);
     elements.raceTrackContainer.style.height = `${height}px`;
-    return CONFIG.LANE_HEIGHT;
+    elements.raceTrackContainer.classList.toggle("race-track--compact", lane < CONFIG.COMPACT_BELOW);
+    return lane;
+  };
+
+  /* ---------------- Keeping the race on screen --------------------- */
+
+  const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const scrollPage = (top) =>
+    window.scrollTo({ top, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+
+  // Layout position, which ignores the banner's bounce-in transform.
+  const pageTop = (element) => {
+    let top = 0;
+    for (let node = element; node; node = node.offsetParent) top += node.offsetTop;
+    return top;
+  };
+
+  const showTrack = () => scrollPage(pageTop(elements.raceTrackContainer) - 8);
+
+  const showResult = () => {
+    const bottom = pageTop(elements.winnerDisplay) + elements.winnerDisplay.offsetHeight + 8;
+    const top = pageTop(elements.raceTrackContainer) - 8;
+    // As much of the track as fits above the whole result.
+    scrollPage(Math.max(top, bottom - window.innerHeight));
   };
 
   const createDust = (racerIndex) => {
@@ -551,6 +636,32 @@ document.addEventListener("DOMContentLoaded", () => {
 
   /* ---------------- Rendering the race ----------------------------- */
 
+  // Every chip gets the width of the widest one (long names are cut off with
+  // an ellipsis by CSS), and the finish line is where that shared front edge
+  // reaches the end of the lane.
+  const fitTrack = () => {
+    const chips = state.nodes.map(nodes => nodes.animalContainer);
+    if (chips.length === 0) return;
+
+    chips.forEach(chip => { chip.style.width = ""; });
+    const width = Math.ceil(Math.max(...chips.map(chip => chip.getBoundingClientRect().width)));
+    chips.forEach(chip => { chip.style.width = `${width}px`; });
+
+    state.finishLine = Math.max(
+      state.nodes[0].lane.clientWidth - width - CONFIG.FINISH_GAP,
+      CONFIG.START_X + CONFIG.MIN_TRAVEL
+    );
+  };
+
+  // Refits after the layout changes, keeping each racer's share of the track.
+  const refitTrack = () => {
+    const before = state.finishLine - CONFIG.START_X;
+    fitTrack();
+    const ratio = (state.finishLine - CONFIG.START_X) / before;
+    state.participants.forEach(p => { p.x = CONFIG.START_X + (p.x - CONFIG.START_X) * ratio; });
+    renderRacers();
+  };
+
   const renderRacers = () => {
     for (let i = 0; i < state.participants.length; i++) {
       const nodes = state.nodes[i];
@@ -581,51 +692,82 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
+  // Runs on after the winner is announced, until everyone is home.
   const raceTick = () => {
-    if (state.phase !== PHASE.RUNNING) return;
+    if (state.raceInterval === null) return;
 
-    const { newlyFinished, allFinished } = advanceRace(state, Math.random);
+    const due = Math.floor((performance.now() - state.raceStartedAt) / RACE_ENGINE.TICK_MS);
+    const steps = Math.min(due - state.ticks, CONFIG.MAX_CATCH_UP);
+    if (steps <= 0) return;
+    state.ticks = due;
+
+    const newlyFinished = [];
+    for (let i = 0; i < steps && !state.allFinished; i++) {
+      newlyFinished.push(...advanceRace(state, Math.random).newlyFinished);
+    }
 
     newlyFinished.forEach(participant => {
       const nodes = state.nodes[participant.laneIndex];
       if (!nodes) return;
       nodes.racer.classList.remove("running");
-      if (state.finishOrder[0] === participant.laneIndex) nodes.racer.classList.add("winner");
+      if (state.finishOrder[0] === participant.laneIndex) {
+        nodes.racer.classList.add("winner");
+        // Snap into place: a transition would leave the winner trailing on screen.
+        state.nodes.forEach(n => { n.racer.style.transition = "none"; });
+      }
     });
 
-    renderRacers();
-    renderPlaces();
+    // With reduced motion, racers jump to where they are at each result.
+    const still = prefersReducedMotion();
+    if (!still || state.allFinished || (state.phase === PHASE.RUNNING && state.finishOrder.length > 0)) {
+      renderRacers();
+      renderPlaces();
+    }
 
-    for (let i = 0; i < state.participants.length; i++) {
+    for (let i = 0; i < state.participants.length && !still; i++) {
       if (state.participants[i].finished) continue;
       const nodes = state.nodes[i];
       if (nodes && !nodes.racer.classList.contains("running")) nodes.racer.classList.add("running");
       if (Math.random() < 0.1) createDust(i);
     }
 
-    if (allFinished && state.finishOrder.length > 0) finishRace();
+    if (state.phase === PHASE.RUNNING && state.finishOrder.length > 0) finishRace();
+    if (state.allFinished) completeField();
+  };
+
+  const stopRace = () => {
+    timers.clearInterval(state.raceInterval);
+    state.raceInterval = null;
+  };
+
+  // The last racer is home: fill in what the banner could not know yet.
+  const completeField = () => {
+    stopRace();
+    const lastPlace = state.participants[state.finishOrder[state.finishOrder.length - 1]];
+    const line = elements.winnerDisplay.querySelector(".last-place");
+    if (line && lastPlace) line.textContent = `Last home: ${lastPlace.name} ${lastPlace.emoji}`;
+    const copyOrder = elements.winnerDisplay.querySelector("#copyOrder");
+    if (copyOrder) copyOrder.disabled = false;
   };
 
   const finishRace = () => {
-    timers.clearInterval(state.raceInterval);
-    state.raceInterval = null;
-
     try {
       const winner = state.participants[state.finishOrder[0]];
-      const lastPlace = state.participants[state.finishOrder[state.finishOrder.length - 1]];
 
       const resultDisplay = document.createElement("div");
       resultDisplay.className = "race-result-display";
       resultDisplay.innerHTML = `
         <div class="result-header">🏁 Race results</div>
         <div class="winner-name">🥇 ${escapeHtml(winner.name)} ${escapeHtml(winner.emoji)}</div>
-        <div class="last-place">Last home: ${escapeHtml(lastPlace.name)} ${escapeHtml(lastPlace.emoji)}</div>
+        <div class="last-place">Others still finishing…</div>
       `;
 
       elements.winnerDisplay.innerHTML = "";
       elements.winnerDisplay.appendChild(resultDisplay);
-      elements.winnerDisplay.appendChild(createShareControls(winner.name));
-      elements.winnerDisplay.appendChild(createRemoveControls(winner));
+      const actions = document.createElement("div");
+      actions.className = "mt-2 flex flex-wrap items-start justify-center gap-x-3 gap-y-2";
+      actions.append(createShareControls(winner.name, state.participants.length), createOrderControls(), createRemoveControls(winner));
+      elements.winnerDisplay.appendChild(actions);
 
       announce(`Race finished. Winner: ${winner.name}.`);
 
@@ -647,6 +789,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } finally {
       // Controls must always come back, whatever went wrong above (item 6).
       setPhase(PHASE.FINISHED);
+      showResult();
       timers.setTimeout(playCelebrationEffect, 500);
     }
   };
@@ -654,15 +797,23 @@ document.addEventListener("DOMContentLoaded", () => {
   /* ---------------- Sharing ---------------------------------------- */
 
   // The winner's name goes to the share sheet or clipboard only, never to analytics.
-  const shareResult = async (winnerName, status) => {
+  // In the link it travels after the #, which browsers don't send to a server.
+  const shareResult = async (winnerName, entryCount, status) => {
     const text = `${winnerName} won the race!`;
-    const url = window.location.origin + window.location.pathname;
+    const shortName = Array.from(winnerName).slice(0, CONFIG.MAX_LINK_NAME).join("");
     const report = (message) => {
       status.textContent = message;
       announce(message);
     };
     const tracked = (method) => track("share", { method, content_type: "race_result" });
     report("");
+
+    let url = window.location.origin + window.location.pathname;
+    try {
+      url += `#won=${encodeURIComponent(shortName)}&of=${entryCount}`;
+    } catch {
+      // A name that cannot be encoded is left out of the link.
+    }
 
     if (typeof navigator.share === "function") {
       try {
@@ -685,20 +836,54 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  const createShareControls = (winnerName) => {
+  const createShareControls = (winnerName, entryCount) => {
     const controls = document.createElement("div");
-    controls.className = "mt-3 flex flex-col items-center gap-2";
+    controls.className = "flex flex-col items-center gap-1";
 
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "btn-quiet text-sm px-4 py-2";
+    button.className = "btn-quiet text-xs sm:text-sm px-2 sm:px-4 py-2";
     button.textContent = "Share result";
 
     const status = document.createElement("p");
     status.id = "shareStatus";
     status.className = "text-sm font-medium";
 
-    button.addEventListener("click", () => shareResult(winnerName, status));
+    button.addEventListener("click", () => shareResult(winnerName, entryCount, status));
+    controls.append(button, status);
+    return controls;
+  };
+
+  // Ready once the last racer is home: the order isn't settled before then.
+  const createOrderControls = () => {
+    const controls = document.createElement("div");
+    controls.className = "flex flex-col items-center gap-1";
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "copyOrder";
+    button.disabled = true;
+    button.className = "btn-quiet min-h-[44px] sm:min-h-[44px] text-xs sm:text-sm px-2 sm:px-4 py-2 disabled:opacity-50";
+    button.textContent = "Copy finishing order";
+
+    const status = document.createElement("p");
+    status.id = "orderStatus";
+    status.className = "text-sm font-medium";
+
+    button.addEventListener("click", async () => {
+      const text = state.finishOrder
+        .map((lane, place) => `${place + 1}. ${state.participants[lane].name}`)
+        .join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        status.textContent = "Finishing order copied.";
+        track("share", { method: "clipboard", content_type: "finishing_order" });
+      } catch (error) {
+        console.warn("Unable to copy the finishing order:", error.name);
+        status.textContent = "Could not copy the finishing order.";
+      }
+      announce(status.textContent);
+    });
     controls.append(button, status);
     return controls;
   };
@@ -707,16 +892,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Drops one line only, so a duplicate of the winner's name stays in.
   const removeWinnerAndRace = (winner, button, status) => {
-    const lines = elements.nameInput.value.split("\n");
-    let entry = -1;
-    const at = lines.findIndex(line => line.trim() && ++entry === winner.laneIndex);
+    const names = splitNames(elements.nameInput.value);
     // The list was edited since this race: don't remove somebody else.
-    if (at === -1 || lines[at].trim() !== winner.name) return;
+    if (names[winner.laneIndex] !== winner.name) return;
 
-    lines.splice(at, 1);
-    renderNames(lines.join("\n"));
+    names.splice(winner.laneIndex, 1);
+    renderNames(names.join("\n"));
     saveNames();
-    const remaining = lines.filter(line => line.trim()).length;
+    const remaining = names.length;
     track("remove_winner", { participant_count: remaining });
 
     if (remaining < 2) {
@@ -728,16 +911,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     startRace();
-    elements.raceTrackContainer.scrollIntoView({ block: "nearest" });
+    // The button just pressed is gone.
+    elements.startRaceBtn.focus({ preventScroll: true });
   };
 
   const createRemoveControls = (winner) => {
     const controls = document.createElement("div");
-    controls.className = "mt-2 flex flex-col items-center gap-2";
+    controls.className = "flex flex-col items-center gap-1";
 
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "btn-quiet min-h-[44px] sm:min-h-[44px] text-sm px-4 py-2";
+    button.className = "btn-quiet min-h-[44px] sm:min-h-[44px] text-xs sm:text-sm px-2 sm:px-4 py-2";
     button.textContent = "Remove winner and race again";
 
     const status = document.createElement("p");
@@ -758,12 +942,15 @@ document.addEventListener("DOMContentLoaded", () => {
         nodes.placeLabel = null;
       }
       nodes.racer.classList.remove("running", "winner");
+      nodes.racer.style.transition = "";
     });
   };
 
   /* ---------------- Race lifecycle --------------------------------- */
 
   const startRace = () => {
+    if (state.phase === PHASE.COUNTDOWN || state.phase === PHASE.RUNNING) return;
+    showError("");
     try {
       timers.cancelAll();
       state.raceInterval = null;
@@ -778,12 +965,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (names.length < 2) {
         track("selection_error", { error_type: "too_few_names" });
-        alert("Please enter at least 2 names to start the race.");
+        showError("Please enter at least 2 names to start the race.");
         return;
       }
 
       if (names.length > CONFIG.MAX_PARTICIPANTS) {
-        alert(`Maximum ${CONFIG.MAX_PARTICIPANTS} participants allowed. Only the first ${CONFIG.MAX_PARTICIPANTS} names will be used.`);
         names.splice(CONFIG.MAX_PARTICIPANTS);
       }
 
@@ -792,20 +978,28 @@ document.addEventListener("DOMContentLoaded", () => {
         : joined === state.randomField ? "random" : "typed";
 
       saveNames();
+      elements.sharedResult.hidden = true;
       state.finishOrder = [];
       state.participants = [];
       state.allFinished = false;
 
       initializeParticipants(names);
+      // Sent at Start so abandoned races are counted. Never add names here.
+      track("race_started", {
+        participant_count: names.length,
+        speed: speedLabel(),
+        names_source: state.namesSource
+      });
 
       state.countdown = 3;
       setPhase(PHASE.COUNTDOWN);
+      showTrack();
       countdownDisplay();
     } catch (error) {
       console.error("Error starting race:", error);
       track("selection_error", { error_type: "start_failed" });
-      alert("An error occurred while starting the race. Please refresh the page and try again.");
       cleanupRace();
+      showError("An error occurred while starting the race. Please refresh the page and try again.");
     }
   };
 
@@ -819,20 +1013,22 @@ document.addEventListener("DOMContentLoaded", () => {
       target.textContent = String(state.countdown);
       announce(`Race starting in ${state.countdown}`);
       state.countdown--;
-      timers.setTimeout(countdownDisplay, 1000);
+      timers.setTimeout(countdownDisplay, CONFIG.COUNTDOWN_STEP_MS);
     } else {
       target.textContent = "GO!";
       announce("Go!");
-      timers.setTimeout(beginRacing, 1000);
+      timers.setTimeout(beginRacing, CONFIG.COUNTDOWN_STEP_MS);
     }
   };
 
   const beginRacing = () => {
     if (state.phase !== PHASE.COUNTDOWN) return;
-    state.finishLine = CONFIG.finishLine();
+    refitTrack(); // web fonts may have loaded since the preview
     state.speedSetting = Number(elements.speedControl.value);
     setPhase(PHASE.RUNNING);
-    state.raceInterval = timers.setInterval(raceTick, CONFIG.FRAME_MS);
+    state.raceStartedAt = performance.now();
+    state.ticks = 0;
+    state.raceInterval = timers.setInterval(raceTick, RACE_ENGINE.TICK_MS);
   };
 
   const cleanupRace = () => {
@@ -855,6 +1051,7 @@ document.addEventListener("DOMContentLoaded", () => {
   /* ---------------- Celebration ------------------------------------ */
 
   const playCelebrationEffect = () => {
+    if (prefersReducedMotion()) return;
     for (let i = 0; i < 50; i++) {
       timers.setTimeout(createConfetti, i * 50);
     }
@@ -873,7 +1070,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const startY = winY - 100;
 
     confetti.style.cssText = `
-      position: absolute; width: ${size}px; height: ${size}px;
+      position: fixed; width: ${size}px; height: ${size}px;
       background-color: ${color}; border-radius: 50%; z-index: 10;
       left: ${startX}px; top: ${startY}px;
     `;
@@ -1085,7 +1282,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const saveList = () => {
     const name = elements.listName.value.trim().slice(0, CONFIG.MAX_LIST_NAME);
-    const names = elements.nameInput.value.split("\n").map(line => line.trim()).filter(Boolean).join("\n");
+    const names = splitNames(elements.nameInput.value).join("\n");
     if (!names) return reportList("Add some names first.");
     if (!name) return reportList("Give the list a name first.");
     if (names.length > CONFIG.MAX_LIST_CHARS) return reportList("That list is too long to save.");
@@ -1133,7 +1330,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   const linkNames = (text) => {
-    const all = text.split("\n").map(line => line.trim()).filter(Boolean);
+    const all = splitNames(text);
     const names = all
       .slice(0, CONFIG.MAX_PARTICIPANTS)
       .map(name => Array.from(name).slice(0, CONFIG.MAX_LINK_NAME).join(""));
@@ -1183,12 +1380,34 @@ document.addEventListener("DOMContentLoaded", () => {
     reportLink(`Loaded ${names.length} ${names.length === 1 ? "name" : "names"} from a link.`);
   };
 
+  // What a shared link claims, shown as plain text and labelled unverified.
+  const applySharedResult = () => {
+    const raw = window.__sharedResult;
+    delete window.__sharedResult;
+    if (raw === undefined || raw.length > CONFIG.MAX_LINK_CHARS) return;
+
+    const match = /^([^&]+)&of=([1-9][0-9]{0,5})$/.exec(raw);
+    if (!match) return;
+    let name;
+    try {
+      name = Array.from(decodeURIComponent(match[1])).slice(0, CONFIG.MAX_LINK_NAME).join("").trim();
+    } catch {
+      return;
+    }
+    const entries = Number(match[2]);
+    if (!name || entries < 2) return;
+
+    elements.sharedResultText.textContent = `A shared link says ${name} won, drawn from ${entries} entries.`;
+    elements.sharedResult.hidden = false;
+  };
+
   /* ---------------- Pre-race preview ------------------------------- */
 
   // The track always shows something: the field lined up at the start as
   // names are typed, or a hint when the list is empty.
   const renderPreview = () => {
     if (state.phase !== PHASE.IDLE) return;
+    stopRace(); // the last race's stragglers give way to the new field
 
     let names = [];
     try {
@@ -1254,6 +1473,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let nameInputTimer = null;
   elements.nameInput.addEventListener("input", () => {
+    showError("");
+    renderLimitNotice();
     timers.clearTimeout(nameInputTimer);
     nameInputTimer = timers.setTimeout(() => {
       saveNames();
@@ -1286,8 +1507,8 @@ document.addEventListener("DOMContentLoaded", () => {
     console.error("Runtime error:", e.message);
     if (state.phase === PHASE.COUNTDOWN || state.phase === PHASE.RUNNING) {
       track("selection_error", { error_type: "runtime_error" });
-      alert("An error occurred. Please refresh the page to start a new race.");
       cleanupRace();
+      showError("An error occurred. Please refresh the page to start a new race.");
     }
   });
 
@@ -1297,9 +1518,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const laneHeight = calculateLaneHeight(state.participants.length);
     state.nodes.forEach((nodes) => {
       nodes.lane.style.height = `${laneHeight}px`;
-      nodes.racer.style.top = `${laneHeight / 2 - CONFIG.RACER_HALF_HEIGHT}px`;
     });
-    state.finishLine = CONFIG.finishLine();
+    refitTrack();
   });
 
   elements.saveListBtn.addEventListener("click", saveList);
@@ -1309,6 +1529,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   elements.copyLinkBtn.addEventListener("click", copyNamesLink);
   window.addEventListener("sharednames", applySharedNames);
+  window.addEventListener("sharedresult", applySharedResult);
 
   // Initialize
   renderLists();
@@ -1318,6 +1539,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderPhase();
   renderPreview();
   applySharedNames();
+  applySharedResult();
 
   // Exposed for automated testing of the race lifecycle.
   window.__race = { state, PHASE, advanceRace, RACE_ENGINE, randomInt };

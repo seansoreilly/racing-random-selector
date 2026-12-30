@@ -183,7 +183,7 @@ test.describe("Share result", () => {
 
     const [copied] = await page.evaluate(() => window.__copied);
     expect(copied).toContain(name);
-    expect(copied).toMatch(/http:\/\/localhost:\d+\/car-race-name-picker$/);
+    expect(copied).toMatch(/http:\/\/localhost:\d+\/car-race-name-picker#won=[^&\s]+&of=10$/);
 
     await expect.poll(() => shareLogs(logs).length).toBe(1);
     expect(shareLogs(logs)[0]).not.toContain(name);
@@ -200,7 +200,7 @@ test.describe("Share result", () => {
     await expect.poll(() => shareLogs(logs).length).toBe(1);
     const [data] = await page.evaluate(() => window.__shared);
     expect(data.text).toContain(name);
-    expect(data.url).toMatch(/^http:\/\/localhost:\d+\/$/);
+    expect(data.url).toMatch(/^http:\/\/localhost:\d+\/#won=[^&]+&of=10$/);
     expect(shareLogs(logs)[0]).toContain("native");
     expect(shareLogs(logs)[0]).not.toContain(name);
   });
