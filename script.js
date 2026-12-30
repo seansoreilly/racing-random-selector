@@ -797,6 +797,12 @@ document.addEventListener("DOMContentLoaded", () => {
       state.allFinished = false;
 
       initializeParticipants(names);
+      // Sent at Start so abandoned races are counted. Never add names here.
+      track("race_started", {
+        participant_count: names.length,
+        speed: speedLabel(),
+        names_source: state.namesSource
+      });
 
       state.countdown = 3;
       setPhase(PHASE.COUNTDOWN);
