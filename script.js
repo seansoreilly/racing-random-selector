@@ -338,10 +338,15 @@ document.addEventListener("DOMContentLoaded", () => {
     COUNTDOWN_STEP_MS: 600,
     // Most ticks made up at once after the browser has stalled the timer.
     MAX_CATCH_UP: 20,
-    LANE_HEIGHT: 64,
-    LANE_GAP: 8,
-    TRACK_PADDING: 40,
-    RACER_HALF_HEIGHT: 18,
+    // Lanes shrink to fit the screen, down to the smallest that stays legible.
+    MAX_LANE_HEIGHT: 64,
+    MIN_LANE_HEIGHT: 32,
+    COMPACT_BELOW: 44,
+    LANE_GAP: 4,
+    TRACK_PADDING: 28,
+    // Screen height to leave for the result under the track.
+    RESULT_HEIGHT: 230,
+    MIN_TRACK_HEIGHT: 240,
     START_X: RACE_ENGINE.START_X,
     HISTORY_LIMIT: 50,
     HISTORY_VERSION: 1,
@@ -508,7 +513,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const racer = document.createElement("div");
     racer.className = "racer";
     racer.id = `racer-${index}`;
-    racer.style.top = `${laneHeight / 2 - CONFIG.RACER_HALF_HEIGHT}px`;
     // `.racer` is the positioned element, so it is what we animate.
     racer.style.transform = `translateX(${CONFIG.START_X}px) translateZ(0)`;
 
@@ -520,8 +524,6 @@ document.addEventListener("DOMContentLoaded", () => {
     animal.className = "racer-animal";
     animal.textContent = emoji;
     animal.style.color = color;
-    animal.style.fontSize = "26px";
-    animal.style.lineHeight = "1";
 
     const nameLabel = document.createElement("div");
     nameLabel.className = "racer-name";
@@ -540,9 +542,36 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const calculateLaneHeight = (participantCount) => {
     const gaps = Math.max(0, participantCount - 1) * CONFIG.LANE_GAP;
-    const height = Math.max(participantCount * CONFIG.LANE_HEIGHT + gaps + CONFIG.TRACK_PADDING, 240);
+    const free = window.innerHeight - CONFIG.RESULT_HEIGHT - CONFIG.TRACK_PADDING - gaps;
+    const lane = Math.min(CONFIG.MAX_LANE_HEIGHT,
+      Math.max(CONFIG.MIN_LANE_HEIGHT, Math.floor(free / participantCount)));
+    const height = Math.max(participantCount * lane + gaps + CONFIG.TRACK_PADDING, CONFIG.MIN_TRACK_HEIGHT);
     elements.raceTrackContainer.style.height = `${height}px`;
-    return CONFIG.LANE_HEIGHT;
+    elements.raceTrackContainer.classList.toggle("race-track--compact", lane < CONFIG.COMPACT_BELOW);
+    return lane;
+  };
+
+  /* ---------------- Keeping the race on screen --------------------- */
+
+  const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const scrollPage = (top) =>
+    window.scrollTo({ top, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+
+  // Layout position, which ignores the banner's bounce-in transform.
+  const pageTop = (element) => {
+    let top = 0;
+    for (let node = element; node; node = node.offsetParent) top += node.offsetTop;
+    return top;
+  };
+
+  const showTrack = () => scrollPage(pageTop(elements.raceTrackContainer) - 8);
+
+  const showResult = () => {
+    const bottom = pageTop(elements.winnerDisplay) + elements.winnerDisplay.offsetHeight + 8;
+    const top = pageTop(elements.raceTrackContainer) - 8;
+    // As much of the track as fits above the whole result.
+    scrollPage(Math.max(top, bottom - window.innerHeight));
   };
 
   const createDust = (racerIndex) => {
@@ -663,10 +692,14 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
 
-    renderRacers();
-    renderPlaces();
+    // With reduced motion, racers jump to where they are at each result.
+    const still = prefersReducedMotion();
+    if (!still || state.allFinished || (state.phase === PHASE.RUNNING && state.finishOrder.length > 0)) {
+      renderRacers();
+      renderPlaces();
+    }
 
-    for (let i = 0; i < state.participants.length; i++) {
+    for (let i = 0; i < state.participants.length && !still; i++) {
       if (state.participants[i].finished) continue;
       const nodes = state.nodes[i];
       if (nodes && !nodes.racer.classList.contains("running")) nodes.racer.classList.add("running");
@@ -704,8 +737,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
       elements.winnerDisplay.innerHTML = "";
       elements.winnerDisplay.appendChild(resultDisplay);
-      elements.winnerDisplay.appendChild(createShareControls(winner.name));
-      elements.winnerDisplay.appendChild(createRemoveControls(winner));
+      const actions = document.createElement("div");
+      actions.className = "mt-2 flex flex-wrap items-start justify-center gap-x-3 gap-y-2";
+      actions.append(createShareControls(winner.name), createRemoveControls(winner));
+      elements.winnerDisplay.appendChild(actions);
 
       announce(`Race finished. Winner: ${winner.name}.`);
 
@@ -727,6 +762,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } finally {
       // Controls must always come back, whatever went wrong above (item 6).
       setPhase(PHASE.FINISHED);
+      showResult();
       timers.setTimeout(playCelebrationEffect, 500);
     }
   };
@@ -767,7 +803,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const createShareControls = (winnerName) => {
     const controls = document.createElement("div");
-    controls.className = "mt-3 flex flex-col items-center gap-2";
+    controls.className = "flex flex-col items-center gap-1";
 
     const button = document.createElement("button");
     button.type = "button";
@@ -808,12 +844,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     startRace();
-    elements.raceTrackContainer.scrollIntoView({ block: "nearest" });
   };
 
   const createRemoveControls = (winner) => {
     const controls = document.createElement("div");
-    controls.className = "mt-2 flex flex-col items-center gap-2";
+    controls.className = "flex flex-col items-center gap-1";
 
     const button = document.createElement("button");
     button.type = "button";
@@ -887,6 +922,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       state.countdown = 3;
       setPhase(PHASE.COUNTDOWN);
+      showTrack();
       countdownDisplay();
     } catch (error) {
       console.error("Error starting race:", error);
@@ -944,6 +980,7 @@ document.addEventListener("DOMContentLoaded", () => {
   /* ---------------- Celebration ------------------------------------ */
 
   const playCelebrationEffect = () => {
+    if (prefersReducedMotion()) return;
     for (let i = 0; i < 50; i++) {
       timers.setTimeout(createConfetti, i * 50);
     }
@@ -1387,7 +1424,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const laneHeight = calculateLaneHeight(state.participants.length);
     state.nodes.forEach((nodes) => {
       nodes.lane.style.height = `${laneHeight}px`;
-      nodes.racer.style.top = `${laneHeight / 2 - CONFIG.RACER_HALF_HEIGHT}px`;
     });
     refitTrack();
   });
