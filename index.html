@@ -4,18 +4,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script>
-        // Names shared in a link arrive after the #. This must stay above the
-        // analytics tags: it takes them out of the address bar (and keeps the
-        // hashchange event, which carries the URL, from later listeners).
+        // Names or a result shared in a link arrive after the #. This must stay
+        // above the analytics tags: it takes them out of the address bar (and
+        // keeps the hashchange event, which carries the URL, from later listeners).
         (function () {
+            var shared = /#(names|won)=/;
             function take(event) {
-                var found = location.hash.indexOf('#names=') === 0;
+                var found = location.hash.search(shared) === 0;
                 if (found) {
-                    window.__sharedNames = location.hash.slice(7);
+                    var isNames = location.hash.indexOf('#names=') === 0;
+                    window[isNames ? '__sharedNames' : '__sharedResult'] = location.hash.slice(isNames ? 7 : 5);
                     history.replaceState(history.state, '', location.pathname + location.search);
-                    window.dispatchEvent(new Event('sharednames'));
+                    window.dispatchEvent(new Event(isNames ? 'sharednames' : 'sharedresult'));
                 }
-                if (event && (found || String(event.newURL).indexOf('#names=') !== -1)) {
+                if (event && (found || shared.test(String(event.newURL)))) {
                     event.stopImmediatePropagation();
                 }
             }
@@ -139,6 +141,11 @@
 
         <!-- Main Content -->
         <main class="animate-slide-up">
+            <!-- Filled from a shared link; see applySharedResult in script.js -->
+            <div id="sharedResult" class="panel-racing p-4 mb-6 text-center" hidden>
+                <p id="sharedResultText" class="font-semibold text-secondary-800 break-words"></p>
+                <p class="mt-1 text-xs text-secondary-600">Shared by someone else and not verified: anyone can make a link like this.</p>
+            </div>
             <!-- Responsive Layout: Mobile-first, then Desktop 3-column -->
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8 mb-8">
                 <!-- Input Section - Left Column -->

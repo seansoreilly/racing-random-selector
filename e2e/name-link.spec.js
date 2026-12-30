@@ -105,11 +105,13 @@ test.describe("Copy link with these names", () => {
     await expect(nameBox(page)).toHaveValue("Thirdperson\nFourthperson");
     await copyButton(page).click();
     await expect(linkStatus(page)).toHaveText("Link copied.");
+    await page.evaluate(() => (window.location.hash = "#won=Fifthperson&of=9"));
+    await expect(page.locator("#sharedResult")).toContainText("Fifthperson");
 
     const seen = await everythingSeen();
     expect(seen).toContain("name_list");
     const others = [...requests.filter((r) => !r.startsWith(`${PRODUCTION}/#names=`)), ...logs].join("\n");
-    for (const leak of ["names=", "Secretname", "Otherperson", "Thirdperson", "Fourthperson"]) {
+    for (const leak of ["names=", "won=", "Secretname", "Otherperson", "Thirdperson", "Fourthperson", "Fifthperson"]) {
       expect(seen).not.toContain(leak);
       expect(others).not.toContain(leak);
     }

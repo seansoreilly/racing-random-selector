@@ -304,6 +304,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // Only present on the random race generator page.
     fieldSize: document.getElementById("fieldSize"),
     fillFieldBtn: document.getElementById("fillField"),
+    sharedResult: document.getElementById("sharedResult"),
+    sharedResultText: document.getElementById("sharedResultText"),
     limitNotice: document.getElementById("limitNotice"),
     formError: document.getElementById("formError"),
     listControls: document.getElementById("listControls"),
@@ -764,7 +766,7 @@ document.addEventListener("DOMContentLoaded", () => {
       elements.winnerDisplay.appendChild(resultDisplay);
       const actions = document.createElement("div");
       actions.className = "mt-2 flex flex-wrap items-start justify-center gap-x-3 gap-y-2";
-      actions.append(createShareControls(winner.name), createOrderControls(), createRemoveControls(winner));
+      actions.append(createShareControls(winner.name, state.participants.length), createOrderControls(), createRemoveControls(winner));
       elements.winnerDisplay.appendChild(actions);
 
       announce(`Race finished. Winner: ${winner.name}.`);
@@ -795,15 +797,23 @@ document.addEventListener("DOMContentLoaded", () => {
   /* ---------------- Sharing ---------------------------------------- */
 
   // The winner's name goes to the share sheet or clipboard only, never to analytics.
-  const shareResult = async (winnerName, status) => {
+  // In the link it travels after the #, which browsers don't send to a server.
+  const shareResult = async (winnerName, entryCount, status) => {
     const text = `${winnerName} won the race!`;
-    const url = window.location.origin + window.location.pathname;
+    const shortName = Array.from(winnerName).slice(0, CONFIG.MAX_LINK_NAME).join("");
     const report = (message) => {
       status.textContent = message;
       announce(message);
     };
     const tracked = (method) => track("share", { method, content_type: "race_result" });
     report("");
+
+    let url = window.location.origin + window.location.pathname;
+    try {
+      url += `#won=${encodeURIComponent(shortName)}&of=${entryCount}`;
+    } catch {
+      // A name that cannot be encoded is left out of the link.
+    }
 
     if (typeof navigator.share === "function") {
       try {
@@ -826,7 +836,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  const createShareControls = (winnerName) => {
+  const createShareControls = (winnerName, entryCount) => {
     const controls = document.createElement("div");
     controls.className = "flex flex-col items-center gap-1";
 
@@ -839,7 +849,7 @@ document.addEventListener("DOMContentLoaded", () => {
     status.id = "shareStatus";
     status.className = "text-sm font-medium";
 
-    button.addEventListener("click", () => shareResult(winnerName, status));
+    button.addEventListener("click", () => shareResult(winnerName, entryCount, status));
     controls.append(button, status);
     return controls;
   };
@@ -968,6 +978,7 @@ document.addEventListener("DOMContentLoaded", () => {
         : joined === state.randomField ? "random" : "typed";
 
       saveNames();
+      elements.sharedResult.hidden = true;
       state.finishOrder = [];
       state.participants = [];
       state.allFinished = false;
@@ -1369,6 +1380,27 @@ document.addEventListener("DOMContentLoaded", () => {
     reportLink(`Loaded ${names.length} ${names.length === 1 ? "name" : "names"} from a link.`);
   };
 
+  // What a shared link claims, shown as plain text and labelled unverified.
+  const applySharedResult = () => {
+    const raw = window.__sharedResult;
+    delete window.__sharedResult;
+    if (raw === undefined || raw.length > CONFIG.MAX_LINK_CHARS) return;
+
+    const match = /^([^&]+)&of=([1-9][0-9]{0,5})$/.exec(raw);
+    if (!match) return;
+    let name;
+    try {
+      name = Array.from(decodeURIComponent(match[1])).slice(0, CONFIG.MAX_LINK_NAME).join("").trim();
+    } catch {
+      return;
+    }
+    const entries = Number(match[2]);
+    if (!name || entries < 2) return;
+
+    elements.sharedResultText.textContent = `A shared link says ${name} won, drawn from ${entries} entries.`;
+    elements.sharedResult.hidden = false;
+  };
+
   /* ---------------- Pre-race preview ------------------------------- */
 
   // The track always shows something: the field lined up at the start as
@@ -1497,6 +1529,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   elements.copyLinkBtn.addEventListener("click", copyNamesLink);
   window.addEventListener("sharednames", applySharedNames);
+  window.addEventListener("sharedresult", applySharedResult);
 
   // Initialize
   renderLists();
@@ -1506,6 +1539,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderPhase();
   renderPreview();
   applySharedNames();
+  applySharedResult();
 
   // Exposed for automated testing of the race lifecycle.
   window.__race = { state, PHASE, advanceRace, RACE_ENGINE, randomInt };
