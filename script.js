@@ -296,6 +296,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Only present on the random race generator page.
     fieldSize: document.getElementById("fieldSize"),
     fillFieldBtn: document.getElementById("fillField"),
+    limitNotice: document.getElementById("limitNotice"),
     listControls: document.getElementById("listControls"),
     listName: document.getElementById("listName"),
     saveListBtn: document.getElementById("saveList"),
@@ -443,8 +444,16 @@ document.addEventListener("DOMContentLoaded", () => {
     elements.speedValue.textContent = speedLabelFor(value);
   };
 
+  const renderLimitNotice = () => {
+    const count = elements.nameInput.value.split("\n").filter(line => line.trim()).length;
+    elements.limitNotice.textContent = count > CONFIG.MAX_PARTICIPANTS
+      ? `${count} names, only the first ${CONFIG.MAX_PARTICIPANTS} will race`
+      : "";
+  };
+
   const renderNames = (value) => {
     elements.nameInput.value = value == null ? "" : String(value);
+    renderLimitNotice();
   };
 
   const initSpeedControl = () => {
@@ -899,7 +908,6 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       if (names.length > CONFIG.MAX_PARTICIPANTS) {
-        alert(`Maximum ${CONFIG.MAX_PARTICIPANTS} participants allowed. Only the first ${CONFIG.MAX_PARTICIPANTS} names will be used.`);
         names.splice(CONFIG.MAX_PARTICIPANTS);
       }
 
@@ -1381,6 +1389,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let nameInputTimer = null;
   elements.nameInput.addEventListener("input", () => {
+    renderLimitNotice();
     timers.clearTimeout(nameInputTimer);
     nameInputTimer = timers.setTimeout(() => {
       saveNames();
