@@ -176,7 +176,11 @@ const randomInt = (n, fill = (buffer) => window.crypto.getRandomValues(buffer)) 
  * is deterministic under test.
  * ------------------------------------------------------------------ */
 const RACE_ENGINE = {
-  BASE_SPEED: 5 / 3,
+  START_X: 20,
+  TICK_MS: 48,
+  // How long the winner takes to cross, whatever the track width:
+  // [speed slider value, milliseconds], joined by straight lines.
+  DURATIONS: [[0, 10000], [70, 4600], [100, 2800]],
   CATCHUP_GAP_RATIO: 0.3,
   // Winner keeps pace with the quicker half of the field...
   WINNER_PACE: 1.25,
@@ -189,10 +193,28 @@ const RACE_ENGINE = {
   HOLD_BACK_PX: 12
 };
 
+const raceDurationMs = (speedSetting) => {
+  const points = RACE_ENGINE.DURATIONS;
+  const next = points.findIndex(([value]) => value >= speedSetting);
+  if (next <= 0) return points[next === 0 ? 0 : points.length - 1][1];
+  const [fromValue, fromMs] = points[next - 1];
+  const [toValue, toMs] = points[next];
+  return fromMs + (toMs - fromMs) * (speedSetting - fromValue) / (toValue - fromValue);
+};
+
+// Base step per tick that brings the winner home in the target time: its
+// average pace is WINNER_PACE * 1.1, surging over the last stretch.
+const baseStep = (travel, speedSetting) => {
+  const { WINNER_PACE, WINNER_SURGE_FROM, WINNER_SURGE, TICK_MS } = RACE_ENGINE;
+  const effort = WINNER_SURGE_FROM + (1 - WINNER_SURGE_FROM) / WINNER_SURGE;
+  const ticks = raceDurationMs(speedSetting) / TICK_MS;
+  return travel * effort / (WINNER_PACE * 1.1 * ticks);
+};
+
 const advanceRace = (race, rng) => {
   const { participants, finishLine, speedSetting } = race;
-  const raceFactor = 1 - speedSetting / 100;
-  const speedScale = 1 - raceFactor * 0.8;
+  const travel = finishLine - RACE_ENGINE.START_X;
+  const step = baseStep(travel, speedSetting);
 
   // Leader is computed once per tick rather than once per participant.
   let leaderX = -Infinity;
@@ -207,18 +229,17 @@ const advanceRace = (race, rng) => {
     const participant = participants[i];
     if (participant.finished) continue;
 
-    let maxSpeed = RACE_ENGINE.BASE_SPEED;
+    let maxSpeed = step;
 
     if (participant.winning) {
       maxSpeed *= RACE_ENGINE.WINNER_PACE * (1.05 + rng() * 0.1);
-      if (participant.x / finishLine > RACE_ENGINE.WINNER_SURGE_FROM) maxSpeed *= RACE_ENGINE.WINNER_SURGE;
+      if ((participant.x - RACE_ENGINE.START_X) / travel > RACE_ENGINE.WINNER_SURGE_FROM) maxSpeed *= RACE_ENGINE.WINNER_SURGE;
     } else {
       maxSpeed *= participant.baseSpeed;
       if (rng() < 0.05) maxSpeed *= 1.5;
-      if (leaderX - participant.x > finishLine * RACE_ENGINE.CATCHUP_GAP_RATIO) maxSpeed *= 1.2;
+      if (leaderX - participant.x > travel * RACE_ENGINE.CATCHUP_GAP_RATIO) maxSpeed *= 1.2;
     }
 
-    maxSpeed *= speedScale;
     participant.x += maxSpeed * (0.8 + rng() * 0.4);
 
     // Winner contract: nobody may cross before the selected winner does.
@@ -303,6 +324,8 @@ document.addEventListener("DOMContentLoaded", () => {
     finishOrder: [],
     allFinished: false,
     raceInterval: null,
+    raceStartedAt: 0,
+    ticks: 0,
     history: []
   };
 
@@ -312,12 +335,14 @@ document.addEventListener("DOMContentLoaded", () => {
     FINISH_GAP: 2,
     MIN_TRAVEL: 40,
     MAX_PARTICIPANTS: 20,
-    FRAME_MS: 48,
+    COUNTDOWN_STEP_MS: 600,
+    // Most ticks made up at once after the browser has stalled the timer.
+    MAX_CATCH_UP: 20,
     LANE_HEIGHT: 64,
     LANE_GAP: 8,
     TRACK_PADDING: 40,
     RACER_HALF_HEIGHT: 18,
-    START_X: 20,
+    START_X: RACE_ENGINE.START_X,
     HISTORY_LIMIT: 50,
     HISTORY_VERSION: 1,
     MAX_LISTS: 10,
@@ -613,10 +638,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
+  // Runs on after the winner is announced, until everyone is home.
   const raceTick = () => {
-    if (state.phase !== PHASE.RUNNING) return;
+    if (state.raceInterval === null) return;
 
-    const { newlyFinished, allFinished } = advanceRace(state, Math.random);
+    const due = Math.floor((performance.now() - state.raceStartedAt) / RACE_ENGINE.TICK_MS);
+    const steps = Math.min(due - state.ticks, CONFIG.MAX_CATCH_UP);
+    if (steps <= 0) return;
+    state.ticks = due;
+
+    const newlyFinished = [];
+    for (let i = 0; i < steps && !state.allFinished; i++) {
+      newlyFinished.push(...advanceRace(state, Math.random).newlyFinished);
+    }
 
     newlyFinished.forEach(participant => {
       const nodes = state.nodes[participant.laneIndex];
@@ -639,23 +673,33 @@ document.addEventListener("DOMContentLoaded", () => {
       if (Math.random() < 0.1) createDust(i);
     }
 
-    if (allFinished && state.finishOrder.length > 0) finishRace();
+    if (state.phase === PHASE.RUNNING && state.finishOrder.length > 0) finishRace();
+    if (state.allFinished) completeField();
+  };
+
+  const stopRace = () => {
+    timers.clearInterval(state.raceInterval);
+    state.raceInterval = null;
+  };
+
+  // The last racer is home: fill in what the banner could not know yet.
+  const completeField = () => {
+    stopRace();
+    const lastPlace = state.participants[state.finishOrder[state.finishOrder.length - 1]];
+    const line = elements.winnerDisplay.querySelector(".last-place");
+    if (line && lastPlace) line.textContent = `Last home: ${lastPlace.name} ${lastPlace.emoji}`;
   };
 
   const finishRace = () => {
-    timers.clearInterval(state.raceInterval);
-    state.raceInterval = null;
-
     try {
       const winner = state.participants[state.finishOrder[0]];
-      const lastPlace = state.participants[state.finishOrder[state.finishOrder.length - 1]];
 
       const resultDisplay = document.createElement("div");
       resultDisplay.className = "race-result-display";
       resultDisplay.innerHTML = `
         <div class="result-header">🏁 Race results</div>
         <div class="winner-name">🥇 ${escapeHtml(winner.name)} ${escapeHtml(winner.emoji)}</div>
-        <div class="last-place">Last home: ${escapeHtml(lastPlace.name)} ${escapeHtml(lastPlace.emoji)}</div>
+        <div class="last-place">Others still finishing…</div>
       `;
 
       elements.winnerDisplay.innerHTML = "";
@@ -862,11 +906,11 @@ document.addEventListener("DOMContentLoaded", () => {
       target.textContent = String(state.countdown);
       announce(`Race starting in ${state.countdown}`);
       state.countdown--;
-      timers.setTimeout(countdownDisplay, 1000);
+      timers.setTimeout(countdownDisplay, CONFIG.COUNTDOWN_STEP_MS);
     } else {
       target.textContent = "GO!";
       announce("Go!");
-      timers.setTimeout(beginRacing, 1000);
+      timers.setTimeout(beginRacing, CONFIG.COUNTDOWN_STEP_MS);
     }
   };
 
@@ -875,7 +919,9 @@ document.addEventListener("DOMContentLoaded", () => {
     refitTrack(); // web fonts may have loaded since the preview
     state.speedSetting = Number(elements.speedControl.value);
     setPhase(PHASE.RUNNING);
-    state.raceInterval = timers.setInterval(raceTick, CONFIG.FRAME_MS);
+    state.raceStartedAt = performance.now();
+    state.ticks = 0;
+    state.raceInterval = timers.setInterval(raceTick, RACE_ENGINE.TICK_MS);
   };
 
   const cleanupRace = () => {
@@ -1232,6 +1278,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // names are typed, or a hint when the list is empty.
   const renderPreview = () => {
     if (state.phase !== PHASE.IDLE) return;
+    stopRace(); // the last race's stragglers give way to the new field
 
     let names = [];
     try {
