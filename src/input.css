@@ -106,7 +106,8 @@
   }
 
   .racer-name {
-    @apply text-sm font-bold text-racing-black;
+    @apply text-sm font-bold text-racing-black min-w-0 truncate;
+    max-width: 11rem;
   }
 
   .place-label {
@@ -196,13 +197,10 @@
   }
 }
 
-/* Landing pages: wrap long names on phones so racers stay on the track. */
+/* Narrow tracks need the room for the race itself. */
 @media (max-width: 639px) {
-  [data-page] .racer-name {
-    max-width: 5rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    line-height: 1.15;
+  .racer-name {
+    max-width: 6rem;
   }
 }
 

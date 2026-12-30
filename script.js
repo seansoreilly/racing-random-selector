@@ -183,7 +183,9 @@ const RACE_ENGINE = {
   // ...then surges over the closing stretch.
   WINNER_SURGE_FROM: 0.6,
   WINNER_SURGE: 1.35,
-  // How far short of the line a non-winner is held while the winner runs.
+  // How far short of the line every non-winner stops, so the winner is always
+  // the racer furthest forward. All chips share one width, so comparing x
+  // compares their front edges.
   HOLD_BACK_PX: 12
 };
 
@@ -225,8 +227,10 @@ const advanceRace = (race, rng) => {
       if (participant.x > ceiling) participant.x = ceiling;
     }
 
-    if (participant.x >= finishLine) {
-      participant.x = finishLine;
+    // Non-winners only finish once the winner has, and stop just short.
+    const stop = participant.winning ? finishLine : finishLine - RACE_ENGINE.HOLD_BACK_PX;
+    if ((participant.winning || winnerFinished) && participant.x >= stop) {
+      participant.x = stop;
       participant.finished = true;
       newlyFinished.push(participant);
     }
@@ -304,8 +308,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Constants
   const CONFIG = {
-    FINISH_LINE_OFFSET: 170,
-    finishLine: () => elements.raceTrackContainer.clientWidth - CONFIG.FINISH_LINE_OFFSET,
+    // Gap between the winner's front edge and the end of the lane.
+    FINISH_GAP: 2,
+    MIN_TRAVEL: 40,
     MAX_PARTICIPANTS: 20,
     FRAME_MS: 48,
     LANE_HEIGHT: 64,
@@ -463,7 +468,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     document.querySelectorAll(".background-element").forEach(el => el.remove());
-    state.finishLine = CONFIG.finishLine();
+    fitTrack();
     renderRacers();
   };
 
@@ -497,6 +502,7 @@ document.addEventListener("DOMContentLoaded", () => {
     nameLabel.className = "racer-name";
     nameLabel.id = `name-${index}`;
     nameLabel.textContent = name;
+    nameLabel.title = name;
 
     animalContainer.append(animal, nameLabel);
     racer.appendChild(animalContainer);
@@ -551,6 +557,32 @@ document.addEventListener("DOMContentLoaded", () => {
 
   /* ---------------- Rendering the race ----------------------------- */
 
+  // Every chip gets the width of the widest one (long names are cut off with
+  // an ellipsis by CSS), and the finish line is where that shared front edge
+  // reaches the end of the lane.
+  const fitTrack = () => {
+    const chips = state.nodes.map(nodes => nodes.animalContainer);
+    if (chips.length === 0) return;
+
+    chips.forEach(chip => { chip.style.width = ""; });
+    const width = Math.ceil(Math.max(...chips.map(chip => chip.getBoundingClientRect().width)));
+    chips.forEach(chip => { chip.style.width = `${width}px`; });
+
+    state.finishLine = Math.max(
+      state.nodes[0].lane.clientWidth - width - CONFIG.FINISH_GAP,
+      CONFIG.START_X + CONFIG.MIN_TRAVEL
+    );
+  };
+
+  // Refits after the layout changes, keeping each racer's share of the track.
+  const refitTrack = () => {
+    const before = state.finishLine - CONFIG.START_X;
+    fitTrack();
+    const ratio = (state.finishLine - CONFIG.START_X) / before;
+    state.participants.forEach(p => { p.x = CONFIG.START_X + (p.x - CONFIG.START_X) * ratio; });
+    renderRacers();
+  };
+
   const renderRacers = () => {
     for (let i = 0; i < state.participants.length; i++) {
       const nodes = state.nodes[i];
@@ -590,7 +622,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const nodes = state.nodes[participant.laneIndex];
       if (!nodes) return;
       nodes.racer.classList.remove("running");
-      if (state.finishOrder[0] === participant.laneIndex) nodes.racer.classList.add("winner");
+      if (state.finishOrder[0] === participant.laneIndex) {
+        nodes.racer.classList.add("winner");
+        // Snap into place: a transition would leave the winner trailing on screen.
+        state.nodes.forEach(n => { n.racer.style.transition = "none"; });
+      }
     });
 
     renderRacers();
@@ -758,6 +794,7 @@ document.addEventListener("DOMContentLoaded", () => {
         nodes.placeLabel = null;
       }
       nodes.racer.classList.remove("running", "winner");
+      nodes.racer.style.transition = "";
     });
   };
 
@@ -835,7 +872,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const beginRacing = () => {
     if (state.phase !== PHASE.COUNTDOWN) return;
-    state.finishLine = CONFIG.finishLine();
+    refitTrack(); // web fonts may have loaded since the preview
     state.speedSetting = Number(elements.speedControl.value);
     setPhase(PHASE.RUNNING);
     state.raceInterval = timers.setInterval(raceTick, CONFIG.FRAME_MS);
@@ -1305,7 +1342,7 @@ document.addEventListener("DOMContentLoaded", () => {
       nodes.lane.style.height = `${laneHeight}px`;
       nodes.racer.style.top = `${laneHeight / 2 - CONFIG.RACER_HALF_HEIGHT}px`;
     });
-    state.finishLine = CONFIG.finishLine();
+    refitTrack();
   });
 
   elements.saveListBtn.addEventListener("click", saveList);
