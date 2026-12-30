@@ -31,6 +31,8 @@ test.describe("Copy link with these names", () => {
     const [link] = await copied(page);
     expect(link).toMatch(/\/car-race-name-picker#names=/);
 
+    // Let the typing debounce save first, or it can overwrite the next line.
+    await expect.poll(() => page.evaluate(() => window.localStorage.getItem("raceNames"))).toContain("N0");
     await page.evaluate(() => window.localStorage.setItem("raceNames", "Mine\nAlso mine"));
     await page.goto("/");
     await page.goto(link);

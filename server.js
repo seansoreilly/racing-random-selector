@@ -3,6 +3,7 @@ const path = require("path");
 const fs = require("fs");
 const { PAGES, renderPage } = require("./lib/pages");
 const { getBuildInfo, getPublicBuildInfo } = require("./lib/build-info");
+const { NOT_FOUND_PAGE } = require("./lib/not-found");
 const { securityHeadersMiddleware } = require("./lib/security-headers");
 
 const app = express();
@@ -53,6 +54,10 @@ app.use("/public", express.static(path.join(__dirname, "public"), staticOptions)
 ["/index.html", "/script.js", "/styles.css", "/robots.txt", "/sitemap.xml"].forEach((route) => {
   app.use(route, express.static(path.join(__dirname, route), staticOptions));
 });
+// Browsers ask for this by name, whatever the page's <link> says.
+app.get("/favicon.ico", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "sprites", "favicon.png"), { maxAge: "1d" });
+});
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
@@ -78,7 +83,7 @@ app.use("/api", (req, res) => {
 // fallback below.
 app.use((req, res, next) => {
   if (path.extname(req.path)) {
-    return res.status(404).send("Not found");
+    return res.status(404).type("html").send(NOT_FOUND_PAGE);
   }
   next();
 });
@@ -86,7 +91,7 @@ app.use((req, res, next) => {
 // No client-side routing exists in this app (single page, no history/pushState
 // usage) — any remaining unmatched request is a real 404, not a soft-404.
 app.use((req, res) => {
-  res.status(404).send("Not found");
+  res.status(404).type("html").send(NOT_FOUND_PAGE);
 });
 
 if (require.main === module) {

@@ -27,6 +27,14 @@ const TOKENS = {
 const DEFAULT_COLOR = TOKENS.RACING_BLUE;
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
+// One name per line. A list typed on a single line may use commas instead;
+// with more than one line, commas stay part of the names.
+const splitNames = (text) => {
+  const lines = text.trim().split("\n");
+  const parts = lines.length === 1 ? lines[0].split(",") : lines;
+  return parts.map(name => name.trim()).filter(Boolean);
+};
+
 // Colours come from localStorage (untrusted); only accept #rgb / #rrggbb.
 const safeColor = (value) =>
   typeof value === "string" && HEX_COLOR_PATTERN.test(value) ? value : DEFAULT_COLOR;
@@ -297,6 +305,7 @@ document.addEventListener("DOMContentLoaded", () => {
     fieldSize: document.getElementById("fieldSize"),
     fillFieldBtn: document.getElementById("fillField"),
     limitNotice: document.getElementById("limitNotice"),
+    formError: document.getElementById("formError"),
     listControls: document.getElementById("listControls"),
     listName: document.getElementById("listName"),
     saveListBtn: document.getElementById("saveList"),
@@ -408,7 +417,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (elements.raceChip) elements.raceChip.textContent = CHIP_TEXT[state.phase];
 
-    elements.startRaceBtn.disabled = busy;
+    // aria-disabled, not disabled: the button keeps focus while the race runs.
+    elements.startRaceBtn.setAttribute("aria-disabled", String(busy));
     elements.speedControl.disabled = busy;
     elements.nameInput.disabled = busy;
     if (elements.fillFieldBtn) elements.fillFieldBtn.disabled = busy;
@@ -445,7 +455,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   const renderLimitNotice = () => {
-    const count = elements.nameInput.value.split("\n").filter(line => line.trim()).length;
+    const count = splitNames(elements.nameInput.value).length;
     elements.limitNotice.textContent = count > CONFIG.MAX_PARTICIPANTS
       ? `${count} names, only the first ${CONFIG.MAX_PARTICIPANTS} will race`
       : "";
@@ -464,7 +474,11 @@ document.addEventListener("DOMContentLoaded", () => {
   const parseNames = () => {
     const rawInput = elements.nameInput.value.trim();
     if (!rawInput) throw new Error("No names entered");
-    return rawInput.split("\n").map(name => name.trim()).filter(name => name.length > 0);
+    return splitNames(rawInput);
+  };
+
+  const showError = (message) => {
+    elements.formError.textContent = message;
   };
 
   /* ---------------- Participant setup ------------------------------ */
@@ -868,16 +882,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Drops one line only, so a duplicate of the winner's name stays in.
   const removeWinnerAndRace = (winner, button, status) => {
-    const lines = elements.nameInput.value.split("\n");
-    let entry = -1;
-    const at = lines.findIndex(line => line.trim() && ++entry === winner.laneIndex);
+    const names = splitNames(elements.nameInput.value);
     // The list was edited since this race: don't remove somebody else.
-    if (at === -1 || lines[at].trim() !== winner.name) return;
+    if (names[winner.laneIndex] !== winner.name) return;
 
-    lines.splice(at, 1);
-    renderNames(lines.join("\n"));
+    names.splice(winner.laneIndex, 1);
+    renderNames(names.join("\n"));
     saveNames();
-    const remaining = lines.filter(line => line.trim()).length;
+    const remaining = names.length;
     track("remove_winner", { participant_count: remaining });
 
     if (remaining < 2) {
@@ -889,6 +901,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     startRace();
+    // The button just pressed is gone.
+    elements.startRaceBtn.focus({ preventScroll: true });
   };
 
   const createRemoveControls = (winner) => {
@@ -925,6 +939,8 @@ document.addEventListener("DOMContentLoaded", () => {
   /* ---------------- Race lifecycle --------------------------------- */
 
   const startRace = () => {
+    if (state.phase === PHASE.COUNTDOWN || state.phase === PHASE.RUNNING) return;
+    showError("");
     try {
       timers.cancelAll();
       state.raceInterval = null;
@@ -939,7 +955,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (names.length < 2) {
         track("selection_error", { error_type: "too_few_names" });
-        alert("Please enter at least 2 names to start the race.");
+        showError("Please enter at least 2 names to start the race.");
         return;
       }
 
@@ -971,8 +987,8 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (error) {
       console.error("Error starting race:", error);
       track("selection_error", { error_type: "start_failed" });
-      alert("An error occurred while starting the race. Please refresh the page and try again.");
       cleanupRace();
+      showError("An error occurred while starting the race. Please refresh the page and try again.");
     }
   };
 
@@ -1043,7 +1059,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const startY = winY - 100;
 
     confetti.style.cssText = `
-      position: absolute; width: ${size}px; height: ${size}px;
+      position: fixed; width: ${size}px; height: ${size}px;
       background-color: ${color}; border-radius: 50%; z-index: 10;
       left: ${startX}px; top: ${startY}px;
     `;
@@ -1255,7 +1271,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const saveList = () => {
     const name = elements.listName.value.trim().slice(0, CONFIG.MAX_LIST_NAME);
-    const names = elements.nameInput.value.split("\n").map(line => line.trim()).filter(Boolean).join("\n");
+    const names = splitNames(elements.nameInput.value).join("\n");
     if (!names) return reportList("Add some names first.");
     if (!name) return reportList("Give the list a name first.");
     if (names.length > CONFIG.MAX_LIST_CHARS) return reportList("That list is too long to save.");
@@ -1303,7 +1319,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   const linkNames = (text) => {
-    const all = text.split("\n").map(line => line.trim()).filter(Boolean);
+    const all = splitNames(text);
     const names = all
       .slice(0, CONFIG.MAX_PARTICIPANTS)
       .map(name => Array.from(name).slice(0, CONFIG.MAX_LINK_NAME).join(""));
@@ -1425,6 +1441,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let nameInputTimer = null;
   elements.nameInput.addEventListener("input", () => {
+    showError("");
     renderLimitNotice();
     timers.clearTimeout(nameInputTimer);
     nameInputTimer = timers.setTimeout(() => {
@@ -1458,8 +1475,8 @@ document.addEventListener("DOMContentLoaded", () => {
     console.error("Runtime error:", e.message);
     if (state.phase === PHASE.COUNTDOWN || state.phase === PHASE.RUNNING) {
       track("selection_error", { error_type: "runtime_error" });
-      alert("An error occurred. Please refresh the page to start a new race.");
       cleanupRace();
+      showError("An error occurred. Please refresh the page to start a new race.");
     }
   });
 
