@@ -1435,7 +1435,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (state.phase !== PHASE.IDLE) return;
     stopRace(); // the last race's stragglers give way to the new field
 
-    let names = [];
+    let names;
     try {
       names = parseNames();
     } catch {
